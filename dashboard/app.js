@@ -1,8 +1,4 @@
-// =============================================================
-// Transit Guard — Live Firebase Dashboard Logic
-// Replace firebaseConfig below with your project's config from
-// Firebase Console -> Project Settings -> Your Apps (Web)
-// =============================================================
+
 
 const firebaseConfig = {
   apiKey: "AIzaSyBzI9l1vOoIpTzsYSbjZFPBwonYhBmg7Co",
@@ -33,7 +29,7 @@ if (!isConfigured) {
   firebase.initializeApp(firebaseConfig);
   const db = firebase.database();
 
-  // 1. Firebase Connection State
+  // Firebase Connection State
   db.ref(".info/connected").on("value", (snap) => {
     if (snap.val() === true) {
       statusEl.className = "status connected";
@@ -44,7 +40,7 @@ if (!isConfigured) {
     }
   });
 
-  // 2. Device Status & RTC Timestamp
+  // Device Status & RTC Timestamp
   db.ref("transit_guard/status").on("value", (snap) => {
     const data = snap.val();
     if (!data) return;
@@ -52,7 +48,7 @@ if (!isConfigured) {
     document.getElementById("rtcTimestamp").textContent = data.timestamp || "0000-00-00 00:00:00";
   });
 
-  // 3. Active Sensor: BH1750 Light Intensity
+  // Active Sensor: BH1750 Light Intensity
   db.ref("transit_guard/light").on("value", (snap) => {
     const data = snap.val();
     if (!data || data.lux === undefined) {
@@ -70,7 +66,7 @@ if (!isConfigured) {
     }
   });
 
-  // 4. Active Sensor: MPU-6050 Shock & Motion
+  // Active Sensor: MPU-6050 Shock & Motion
   db.ref("transit_guard/motion").on("value", (snap) => {
     const data = snap.val();
     if (!data || data.shock_g === undefined) {
@@ -96,7 +92,7 @@ if (!isConfigured) {
     }
   });
 
-  // 5. Remaining Sensor: BME280 (stays 0 / Not connected until wired)
+  // BME280 Temperature, Humidity, Pressure
   db.ref("transit_guard/environment").on("value", (snap) => {
     const data = snap.val();
     if (!data) {
@@ -126,7 +122,7 @@ if (!isConfigured) {
     }
   });
 
-  // 6. Remaining Sensor: NEO-6M GPS (stays 0 / Not connected until wired)
+  //  NEO-6M GPS 
   db.ref("transit_guard/gps").on("value", (snap) => {
     const data = snap.val();
     const mapLink = document.getElementById("gpsMapLink");
@@ -152,7 +148,7 @@ if (!isConfigured) {
     mapLink.className = "map-link";
   });
 
-  // 7. Remaining Module: MicroSD Logger (stays 0 / Not connected until wired)
+  // MicroSD Logger 
   db.ref("transit_guard/sd").on("value", (snap) => {
     const data = snap.val();
     if (!data || data.records === undefined) {
