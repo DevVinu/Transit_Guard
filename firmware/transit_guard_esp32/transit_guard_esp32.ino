@@ -8,10 +8,10 @@
 #define WIFI_SSID     "404"
 #define WIFI_PASSWORD "11111111"
 
-#define API_KEY       "AIzaSyBzI9l1vOoIpTzsYSbjZFPBwonYhBmg7Co"
-#define DATABASE_URL  "https://transitguard-aa784-default-rtdb.asia-southeast1.firebasedatabase.app/"
-#define USER_EMAIL    "vinudana@gmail.com"
-#define USER_PASSWORD "123456"
+#define API_KEY       "21312"
+#define DATABASE_URL  "21"
+#define USER_EMAIL    "qe2"
+#define USER_PASSWORD "21e3"
 
 FirebaseData fbdo;
 FirebaseAuth auth;
