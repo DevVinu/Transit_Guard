@@ -1,4 +1,4 @@
-// transit_guard_esp32.ino - Simple BH1750 + MPU-6050 -> Firebase
+
 
 #include <WiFi.h>
 #include <Wire.h>
@@ -26,7 +26,7 @@ void setup() {
 
   lightMeter.begin(BH1750::CONTINUOUS_HIGH_RES_MODE, 0x23, &Wire);
 
-  // Wake up MPU-6050 at 0x69 (AD0 = 3.3V)
+  // Wake up MPU-6050 at 0x69 
   Wire.beginTransmission(0x69);
   Wire.write(0x6B);
   Wire.write(0);
@@ -53,10 +53,10 @@ void loop() {
   if (Firebase.ready() && millis() - lastSend > 2000) {
     lastSend = millis();
 
-    // 1. Read BH1750 Light
+    // Read BH1750 Light
     float lux = lightMeter.readLightLevel();
 
-    // 2. Read MPU-6050 Accel
+    // Read MPU-6050 Accel
     Wire.beginTransmission(0x69);
     Wire.write(0x3B);
     Wire.endTransmission(false);
@@ -66,7 +66,7 @@ void loop() {
     float az = ((int16_t)(Wire.read() << 8 | Wire.read())) / 16384.0;
     float shockG = sqrt(ax * ax + ay * ay + az * az);
 
-    // 3. Send to Firebase
+    // Send to Firebase
     FirebaseJson lightJson;
     lightJson.set("lux", lux);
     lightJson.set("box_open", lux > 15.0);
