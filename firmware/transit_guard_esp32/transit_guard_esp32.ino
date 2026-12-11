@@ -9,6 +9,10 @@
 #define WIFI_SSID     "404"
 #define WIFI_PASSWORD "11111111"
 
+#define API_KEY       "AIzaSyBzI9l1vOoIpTzsYSbjZFPBwonYhBmg7Co"
+#define DATABASE_URL  "https://transitguard-aa784-default-rtdb.asia-southeast1.firebasedatabase.app/"
+#define USER_EMAIL    "vinudana@gmail.com"
+#define USER_PASSWORD "123456"
 
 FirebaseData fbdo;
 FirebaseAuth auth;
@@ -28,9 +32,8 @@ void setup() {
   Wire.setTimeOut(100);
 
   lightMeter.begin(BH1750::CONTINUOUS_HIGH_RES_MODE, 0x23, &Wire);
-  bmpReady = bmp.begin(0x76) || bmp.begin(0x77);
 
- 
+  // Wake up MPU-6050 at 0x69 (AD0 = 3.3V)
   Wire.beginTransmission(0x69);
   Wire.write(0x6B);
   Wire.write(0);
@@ -60,59 +63,38 @@ void setup() {
 }
 
 void loop() {
-  /
-  if (millis() - lastSample >= 5) {
-    lastSample = millis();
+  if (Firebase.ready() && millis() - lastSend > 2000) {
+    lastSend = millis();
+
+    // 1. Read BH1750 Light
+    float lux = lightMeter.readLightLevel();
+
+    // 2. Read MPU-6050 Accel
     Wire.beginTransmission(0x69);
     Wire.write(0x3B);
     Wire.endTransmission(false);
     Wire.requestFrom(0x69, 6, true);
-    lastAx = ((int16_t)(Wire.read() << 8 | Wire.read())) / 4096.0;
-    lastAy = ((int16_t)(Wire.read() << 8 | Wire.read())) / 4096.0;
-    lastAz = ((int16_t)(Wire.read() << 8 | Wire.read())) / 4096.0;
-    float g = sqrt(lastAx * lastAx + lastAy * lastAy + lastAz * lastAz);
-    if (g > maxShockG) maxShockG = g;
-  }
+    float ax = ((int16_t)(Wire.read() << 8 | Wire.read())) / 16384.0;
+    float ay = ((int16_t)(Wire.read() << 8 | Wire.read())) / 16384.0;
+    float az = ((int16_t)(Wire.read() << 8 | Wire.read())) / 16384.0;
+    float shockG = sqrt(ax * ax + ay * ay + az * az);
 
-  if (Firebase.ready() && millis() - lastSend > 2000) {
-    lastSend = millis();
+    // 3. Send to Firebase
+    FirebaseJson lightJson;
+    lightJson.set("lux", lux);
+    lightJson.set("box_open", lux > 15.0);
+    Firebase.RTDB.setJSON(&fbdo, "/transit_guard/light", &lightJson);
 
-    
-    float lux = lightMeter.readLightLevel();
+    FirebaseJson motionJson;
+    motionJson.set("accel_x", ax);
+    motionJson.set("accel_y", ay);
+    motionJson.set("accel_z", az);
+    motionJson.set("shock_g", shockG);
+    motionJson.set("tamper_alert", shockG > 2.5);
+    Firebase.RTDB.setJSON(&fbdo, "/transit_guard/motion", &motionJson);
 
-    //  shock level
-    const char* shockLevel = "NORMAL";
-    if (maxShockG >= 4.50)      shockLevel = "EXTREME SHOCK";
-    else if (maxShockG >= 3.00) shockLevel = "HEAVY SHOCK";
-    else if (maxShockG >= 2.00) shockLevel = "MEDIUM SHOCK";
-    else if (maxShockG >= 1.50) shockLevel = "LOW SHOCK";
-    else if (maxShockG >= 1.25) shockLevel = "MOVEMENT";
+    Firebase.RTDB.setBool(&fbdo, "/transit_guard/status/online", true);
 
-    
-    FirebaseJson rootJson;
-    rootJson.set("status/online", true);
-    rootJson.set("light/lux", lux);
-    rootJson.set("light/box_open", lux > 15.0);
-    rootJson.set("motion/accel_x", lastAx);
-    rootJson.set("motion/accel_y", lastAy);
-    rootJson.set("motion/accel_z", lastAz);
-    rootJson.set("motion/shock_g", maxShockG);
-    rootJson.set("motion/shock_level", shockLevel);
-    rootJson.set("motion/tamper_alert", maxShockG >= 1.50);
-
-    if (bmpReady) {
-      float temp = bmp.readTemperature();
-      float pres = bmp.readPressure() / 100.0F;
-      rootJson.set("environment/temperature", temp);
-      rootJson.set("environment/pressure", pres);
-      Serial.printf("Sent -> Light: %.1f lx | Shock: %.2f g (%s) | Temp: %.1f C | Pres: %.1f hPa\n",
-                    lux, maxShockG, shockLevel, temp, pres);
-    } else {
-      Serial.printf("Sent -> Light: %.1f lx | Shock: %.2f g (%s) | BMP280: not found\n",
-                    lux, maxShockG, shockLevel);
-    }
-
-    Firebase.RTDB.updateNode(&fbdo, "/transit_guard", &rootJson);
-    maxShockG = 0;
+    Serial.printf("Sent -> Light: %.1f lx | Shock: %.2f g\n", lux, shockG);
   }
 }
