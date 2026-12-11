@@ -6,26 +6,26 @@ body {
   font-family: "Segoe UI", Arial, sans-serif;
   margin: 0;
   padding: 32px 16px 48px;
-  background-color: #f4f6f9;
-  color: #1e293b;
+  background-color: #0b1120;
+  color: #e2e8f0;
 }
 
 /* Header & Status */
 .header {
   text-align: center;
-  margin-bottom: 28px;
+  margin-bottom: 24px;
 }
 
 .header h1 {
   margin: 0 0 4px;
   font-size: 2rem;
-  color: #0f172a;
+  color: #f8fafc;
 }
 
 .subtitle {
   margin: 0 0 14px;
   font-size: 0.95rem;
-  color: #64748b;
+  color: #94a3b8;
 }
 
 .status {
@@ -34,10 +34,10 @@ body {
   gap: 8px;
   padding: 6px 14px;
   border-radius: 999px;
-  background-color: #fff;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+  background-color: #111827;
+  border: 1px solid #1e293b;
   font-size: 0.875rem;
-  color: #475569;
+  color: #cbd5e1;
 }
 
 .status-dot {
@@ -58,81 +58,72 @@ body {
 .meta-bar {
   margin-top: 12px;
   font-size: 0.85rem;
-  color: #64748b;
+  color: #94a3b8;
+}
+
+.meta-bar strong {
+  color: #e2e8f0;
 }
 
 .meta-bar .divider {
   margin: 0 8px;
-  color: #cbd5e1;
+  color: #334155;
 }
 
 /* Layout */
 .container {
-  max-width: 1000px;
+  max-width: 1060px;
   margin: 0 auto;
 }
 
-.section {
-  margin-bottom: 32px;
-}
-
-.section-title {
-  text-align: center;
+/* Alert Banner */
+.alert-banner {
+  background-color: rgba(127, 29, 29, 0.35);
+  border: 1px solid #991b1b;
+  color: #fecaca;
+  padding: 12px 16px;
+  border-radius: 10px;
+  margin-bottom: 20px;
   font-size: 0.9rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: #64748b;
-  margin: 0 0 16px;
 }
 
+.alert-banner.hidden {
+  display: none;
+}
+
+/* Cards Grid */
 .dashboard {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 20px;
+  gap: 16px;
+  margin-bottom: 24px;
 }
 
-/* Cards */
 .card {
-  background-color: #fff;
-  border-radius: 12px;
-  border-top: 4px solid #3b82f6;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
-  padding: 22px 20px;
-  width: 260px;
-  text-align: center;
-  color: #334155;
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  background-color: #111827;
+  border-radius: 10px;
+  border: 1px solid #1e293b;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  padding: 20px;
+  width: 310px;
+  text-align: left;
+  color: #cbd5e1;
 }
-
-.card:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.12);
-}
-
-/* Card Accent Colors */
-.card.light    { border-top-color: #eab308; }
-.card.motion   { border-top-color: #8b5cf6; }
-.card.temp     { border-top-color: #f97316; }
-.card.humidity { border-top-color: #0ea5e9; }
-.card.pressure { border-top-color: #14b8a6; }
-.card.gps      { border-top-color: #10b981; }
-.card.sd       { border-top-color: #64748b; }
 
 .card h3 {
-  margin: 0 0 12px;
-  font-size: 0.95rem;
+  margin: 0 0 10px;
+  font-size: 0.8rem;
   font-weight: 600;
-  color: #64748b;
+  color: #94a3b8;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.05em;
 }
 
 .value {
-  font-size: 2.15rem;
+  font-size: 2.1rem;
   font-weight: 700;
-  color: #0f172a;
+  color: #f8fafc;
   margin-bottom: 8px;
 }
 
@@ -142,8 +133,8 @@ body {
 }
 
 .sub-values {
-  font-size: 0.8rem;
-  color: #64748b;
+  font-size: 0.82rem;
+  color: #94a3b8;
   margin-bottom: 12px;
 }
 
@@ -154,37 +145,52 @@ body {
   border-radius: 999px;
   font-size: 0.78rem;
   font-weight: 600;
-  background-color: #e2e8f0;
-  color: #475569;
+  background-color: #1e293b;
+  color: #cbd5e1;
 }
 
 .badge.ok {
-  background-color: #dcfce7;
-  color: #166534;
+  background-color: rgba(16, 185, 129, 0.16);
+  color: #34d399;
 }
 
 .badge.warn {
-  background-color: #fef9c3;
-  color: #854d0e;
+  background-color: rgba(245, 158, 11, 0.16);
+  color: #fbbf24;
 }
 
 .badge.danger {
-  background-color: #fee2e2;
-  color: #991b1b;
+  background-color: rgba(239, 68, 68, 0.18);
+  color: #f87171;
+}
+
+.badge.shock-low {
+  background-color: rgba(249, 115, 22, 0.18);
+  color: #fb923c;
+}
+
+.badge.shock-med {
+  background-color: rgba(234, 88, 12, 0.25);
+  color: #fdba74;
+}
+
+.badge.shock-extreme {
+  background-color: #991b1b;
+  color: #ffffff;
 }
 
 .badge.offline {
-  background-color: #f1f5f9;
-  color: #94a3b8;
+  background-color: #1e293b;
+  color: #64748b;
 }
 
 /* GPS Map Link */
 .map-link {
   display: inline-block;
-  margin-top: 10px;
+  margin-left: 8px;
   font-size: 0.8rem;
   font-weight: 600;
-  color: #2563eb;
+  color: #60a5fa;
   text-decoration: none;
 }
 
@@ -193,6 +199,101 @@ body {
 }
 
 .map-link.disabled {
-  color: #cbd5e1;
+  color: #475569;
   pointer-events: none;
+}
+
+/* Map & Table Panels */
+.panel {
+  background-color: #111827;
+  border-radius: 10px;
+  border: 1px solid #1e293b;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  padding: 20px;
+  margin-bottom: 24px;
+}
+
+.panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.panel-header h2 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: #f8fafc;
+}
+
+.map-wrapper {
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid #1e293b;
+}
+
+#map {
+  width: 100%;
+  height: 360px;
+  background-color: #0f172a;
+}
+#map .leaflet-tile {
+  filter: invert(100%) hue-rotate(180deg) brightness(50%) contrast(50%);
+}
+/* Keep Leaflet map tiles in full color */
+
+#map .leaflet-control-attribution {
+  background: rgba(15, 23, 42, 0.8) !important;
+  color: #94a3b8 !important;
+}
+
+#map .leaflet-control-attribution a {
+  color: #60a5fa !important;
+}
+
+/* Table & Export Button */
+.btn {
+  padding: 6px 14px;
+  border-radius: 6px;
+  border: 1px solid #334155;
+  background-color: #1e293b;
+  color: #e2e8f0;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn:hover {
+  background-color: #334155;
+}
+
+.table-wrapper {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.86rem;
+}
+
+th, td {
+  text-align: left;
+  padding: 10px 12px;
+  border-bottom: 1px solid #1e293b;
+}
+
+th {
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #94a3b8;
+  background-color: #0f172a;
+}
+
+.empty-row td {
+  text-align: center;
+  color: #64748b;
+  padding: 20px;
 }
