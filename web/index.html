@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Transit Guard — Cargo Telemetry Dashboard</title>
+
+  <!-- Firebase SDK v8 -->
+  <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
+
+  <!-- Leaflet Map -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Loading Screen -->
+  <div class="loader-screen" id="loaderScreen">
+    <div class="loader-box">
+      <div class="spinner"></div>
+      <h2>Transit Guard</h2>
+      <p>Initializing telemetry dashboard...</p>
+    </div>
+  </div>
+
+  <!-- Top Navigation Bar -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <span class="brand-name">TransitGuard</span>
+      </div>
+
+      <nav class="nav-tabs" aria-label="Primary">
+        <button class="nav-tab active" data-view="dashboard" type="button">Dashboard</button>
+        <button class="nav-tab" data-view="logs" type="button">Logs</button>
+        <button class="nav-tab" data-view="settings" type="button">Settings</button>
+      </nav>
+
+      <div class="topbar-right">
+        <div class="status" id="connectionStatus" title="Database status">
+          <span class="status-dot"></span>
+          <span class="rtc-text" id="rtcTimestamp">0000-00-00 00:00:00</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- VIEW 1: DASHBOARD -->
+    <div id="viewDashboard" class="page-view">
+      <!-- Active Alert Banner (Dashboard Only) -->
+      <div class="alert-banner hidden" id="alertBanner">
+        <strong>ALERT:</strong>
+        <span id="alertMessage">Tamper or shock event detected.</span>
+      </div>
+      <!-- Top Bento Section: Tall 2-Row Map + Sensor Cards -->
+      <section class="bento-main">
+        <!-- Shock Semi-Circle Gauge -->
+        <div class="widget area-shock">
+          <div class="widget-header">
+            <h3>Shock / Impact</h3>
+            <span class="badge offline" id="motionBadge">No data</span>
+          </div>
+          <div class="gauge-wrap">
+            <svg class="gauge-svg" viewBox="0 0 200 115">
+              <path class="gauge-bg" d="M 20 100 A 80 80 0 0 1 180 100" />
+              <path class="gauge-fill" id="shockGaugeFill" d="M 20 100 A 80 80 0 0 1 180 100" />
+            </svg>
+            <div class="gauge-value" id="shockValue">0.00 g</div>
+            <div class="gauge-scale">
+              <span>0g</span>
+              <span id="accelXYZ">X:0.0 Y:0.0 Z:0.0</span>
+              <span>5g</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tall Live Map (Spans 2 Rows Down) -->
+        <div class="widget area-map">
+          <div class="widget-header">
+            <h3>Location</h3>
+            <div class="widget-actions">
+              <span class="badge offline" id="mapStatusBadge">No GPS Fix</span>
+              <button class="mini-btn" id="recenterBtn" type="button" disabled title="Recenter">&#8982;</button>
+              <a class="mini-btn disabled" id="gpsMapLink" href="#" target="_blank" rel="noopener" title="Google Maps">&#8599;</a>
+            </div>
+          </div>
+          <div class="map-wrapper">
+            <div id="map"></div>
+          </div>
+        </div>
+
+        <!-- Temperature KPI -->
+        <div class="widget kpi-widget area-temp">
+          <div class="widget-header">
+            <h3>Temperature</h3>
+            <span class="badge offline" id="tempBadge">Offline</span>
+          </div>
+          <div class="kpi-center">
+            <span class="kpi-label">Last value:</span>
+            <div class="kpi-value green" id="tempValue">0.0°C</div>
+            <span class="kpi-sub" id="tempRangeText">Safe: 2°C – 35°C</span>
+          </div>
+        </div>
+
+        <!-- Light Intensity KPI -->
+        <div class="widget kpi-widget area-light">
+          <div class="widget-header">
+            <h3>Box Status (Light)</h3>
+            <span class="badge offline" id="lightBadge">No data</span>
+          </div>
+          <div class="kpi-center">
+            <span class="kpi-label">Container:</span>
+            <div class="kpi-value green" id="lightValue">NO DATA</div>
+          </div>
+        </div>
+
+        <!-- Speed & Pressure -->
+        <div class="widget kpi-widget area-speed">
+          <div class="widget-header">
+            <h3>Speed &amp; Pressure</h3>
+            <span class="badge offline" id="gpsBadge">No GPS</span>
+          </div>
+          <div class="dual-stats">
+            <div class="stat-block">
+              <span class="kpi-label">Transit Speed</span>
+              <div class="kpi-value green" id="speedValue">0.0 <small>km/h</small></div>
+            </div>
+            <div class="stat-divider"></div>
+            <div class="stat-block">
+              <span class="kpi-label">Pressure &amp; Altitude</span>
+              <div class="kpi-value" id="pressureValue">0.0 <small>hPa</small></div>
+              <span class="kpi-sub" id="altitudeValue">Altitude: 0.0 m</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Row 2: Live Trend Chart + Trip Peaks -->
+      <section class="bento-row-mid">
+        <div class="widget">
+          <div class="widget-header">
+            <h3>Shock &amp; Temperature Trend</h3>
+            <div class="chart-toggles">
+              <select class="chart-select" id="chartTimeScale" aria-label="Time scale">
+                <option value="sec" selected>Seconds</option>
+                <option value="min">Minutes</option>
+                <option value="hour">Hours</option>
+                <option value="day">Days</option>
+              </select>
+              <label class="chart-toggle">
+                <input type="checkbox" id="toggleShockLine" checked />
+                <span class="dot green-dot"></span>
+                <span>Shock (g)</span>
+              </label>
+              <label class="chart-toggle">
+                <input type="checkbox" id="toggleTempLine" checked />
+                <span class="dot white-dot"></span>
+                <span>Temp (&deg;C)</span>
+              </label>
+            </div>
+          </div>
+          <div class="chart-wrap">
+            <canvas id="telemetryChart"></canvas>
+          </div>
+        </div>
+
+        <div class="widget kpi-widget">
+          <div class="widget-header">
+            <h3>Orientation</h3>
+            <span class="badge offline" id="orientationBadge">No data</span>
+          </div>
+          <div class="kpi-center">
+            <span class="kpi-label">Cargo Position:</span>
+            <div class="kpi-value green" id="orientationValue">NO DATA</div>
+          </div>
+        </div>
+
+        <div class="widget kpi-widget">
+          <div class="widget-header">
+            <h3>Trip Peaks</h3>
+            <div class="widget-actions">
+              <span class="badge ok" id="summaryBadge">Monitoring</span>
+              <button class="btn" id="resetPeaksBtn" type="button">Reset</button>
+            </div>
+          </div>
+          <div class="kpi-center">
+            <div class="peak-line">Peak Shock: <strong id="peakShockVal">0.00 g</strong></div>
+            <div class="peak-line">Top Speed: <strong id="topSpeedVal">0.0 km/h</strong></div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- VIEW 2: INCIDENT LOGS -->
+    <div id="viewLogs" class="page-view hidden">
+      <section class="widget">
+        <div class="widget-header">
+          <div class="panel-title">
+            <h3>Incident &amp; Tamper Log</h3>
+            <span class="count-pill" id="incidentCount">0 events</span>
+          </div>
+          <div class="widget-actions">
+            <button class="btn" id="clearLogBtn" type="button">Clear</button>
+            <button class="btn btn-primary" id="exportCsvBtn" type="button">Export CSV</button>
+          </div>
+        </div>
+        <div class="table-wrapper">
+          <table>
+            <thead>
+              <tr>
+                <th>Time (RTC)</th>
+                <th>Event</th>
+                <th>Details</th>
+                <th>Location</th>
+              </tr>
+            </thead>
+            <tbody id="incidentTableBody">
+              <tr class="empty-row">
+                <td colspan="4">No tamper or shock incidents recorded yet.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <!-- VIEW 3: SETTINGS (System Status & Alert Thresholds) -->
+    <div id="viewSettings" class="page-view hidden">
+      <section class="widget status-summary-widget">
+        <div class="widget-header">
+          <h3>System Status</h3>
+        </div>
+        <div class="status-grid">
+          <div class="status-item">
+            <span class="setting-label">Database</span>
+            <strong id="connectionText">Connecting...</strong>
+          </div>
+          <div class="status-item">
+            <span class="setting-label">Device</span>
+            <strong id="deviceStatus">Offline</strong>
+          </div>
+          <div class="status-item">
+            <span class="setting-label">Trip Alerts</span>
+            <strong id="summaryAlertsValue">0</strong>
+          </div>
+        </div>
+      </section>
+
+      <section class="widget">
+        <div class="widget-header">
+          <h3>Alert Thresholds (Web-Side)</h3>
+          <button class="btn" id="resetCfgBtn" type="button">Reset Defaults</button>
+        </div>
+        <div class="sliders-grid">
+          <div class="slider-item">
+            <span class="slider-title">Box Open</span>
+            <strong class="slider-val" id="valLightMax">15 lx</strong>
+            <input class="slider" id="cfgLightMax" type="range" min="5" max="100" step="1" />
+          </div>
+          <div class="slider-item">
+            <span class="slider-title">Min Temp</span>
+            <strong class="slider-val" id="valTempMin">2 °C</strong>
+            <input class="slider" id="cfgTempMin" type="range" min="-10" max="25" step="1" />
+          </div>
+          <div class="slider-item">
+            <span class="slider-title">Max Temp</span>
+            <strong class="slider-val" id="valTempMax">35 °C</strong>
+            <input class="slider" id="cfgTempMax" type="range" min="20" max="60" step="1" />
+          </div>
+          <div class="slider-item">
+            <span class="slider-title">Overspeed</span>
+            <strong class="slider-val" id="valSpeedMax">80 km/h</strong>
+            <input class="slider" id="cfgSpeedMax" type="range" min="20" max="160" step="5" />
+          </div>
+          <div class="slider-item">
+            <span class="slider-title">Movement</span>
+            <strong class="slider-val" id="valShockMove">1.25 g</strong>
+            <input class="slider" id="cfgShockMove" type="range" min="1.10" max="1.60" step="0.05" />
+          </div>
+          <div class="slider-item">
+            <span class="slider-title">Low Shock</span>
+            <strong class="slider-val" id="valShockLow">1.50 g</strong>
+            <input class="slider" id="cfgShockLow" type="range" min="1.30" max="2.50" step="0.05" />
+          </div>
+          <div class="slider-item">
+            <span class="slider-title">Med Shock</span>
+            <strong class="slider-val" id="valShockMed">2.00 g</strong>
+            <input class="slider" id="cfgShockMed" type="range" min="1.80" max="3.50" step="0.10" />
+          </div>
+          <div class="slider-item">
+            <span class="slider-title">Heavy Shock</span>
+            <strong class="slider-val" id="valShockHeavy">3.00 g</strong>
+            <input class="slider" id="cfgShockHeavy" type="range" min="2.50" max="4.50" step="0.10" />
+          </div>
+          <div class="slider-item">
+            <span class="slider-title">Extreme</span>
+            <strong class="slider-val" id="valShockExtreme">4.50 g</strong>
+            <input class="slider" id="cfgShockExtreme" type="range" min="3.50" max="7.50" step="0.10" />
+          </div>
+          <div class="slider-item">
+            <span class="slider-title">Max Tilt</span>
+            <strong class="slider-val" id="valTiltMax">45 &deg;</strong>
+            <input class="slider" id="cfgTiltMax" type="range" min="20" max="90" step="5" />
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,46 +1,55 @@
 
-
 #include <WiFi.h>
 #include <Wire.h>
 #include <BH1750.h>
+#include <Adafruit_BMP280.h>
+#include <RTClib.h>
+#include <TinyGPSPlus.h>
 #include <Firebase_ESP_Client.h>
-
-#define WIFI_SSID     "404"
-#define WIFI_PASSWORD "11111111"
-
-#define API_KEY       "21312"
-#define DATABASE_URL  "21"
-#define USER_EMAIL    "qe2"
-#define USER_PASSWORD "21e3"
+#include "secrets.h"
 
 FirebaseData fbdo;
 FirebaseAuth auth;
 FirebaseConfig config;
-BH1750 lightMeter;
 
-unsigned long lastSend = 0;
+BH1750 lightMeter;
+Adafruit_BMP280 bmp;
+RTC_DS3231 rtc;
+TinyGPSPlus gps;
+
+bool bhOk, bmpOk, rtcOk, mpuOk;
+unsigned long lastSend = 0, lastSample = 0;
+float maxG = 0, ax = 0, ay = 0, az = 0;
 
 void setup() {
   Serial.begin(115200);
   Wire.begin(21, 22);
+  Wire.setTimeOut(100);
+  Serial2.begin(9600, SERIAL_8N1, 16, 17);
 
-  lightMeter.begin(BH1750::CONTINUOUS_HIGH_RES_MODE, 0x23, &Wire);
+  // Start I2C sensors
+  bhOk  = lightMeter.begin(BH1750::CONTINUOUS_HIGH_RES_MODE, 0x23, &Wire);
+  bmpOk = bmp.begin(0x76) || bmp.begin(0x77);
+  rtcOk = rtc.begin(&Wire);
+  if (rtcOk && rtc.lostPower()) rtc.adjust(DateTime(F(__DATE__), F(__TIME__)));
 
-  // Wake up MPU-6050 at 0x69 
+  // Wake MPU-6050 (0x69) & set +-8g range
   Wire.beginTransmission(0x69);
   Wire.write(0x6B);
   Wire.write(0);
-  Wire.endTransmission();
-
-  // Connect Wi-Fi
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  while (WiFi.status() != WL_CONNECTED) {
-    delay(500);
-    Serial.print(".");
+  mpuOk = (Wire.endTransmission() == 0);
+  if (mpuOk) {
+    Wire.beginTransmission(0x69);
+    Wire.write(0x1C);
+    Wire.write(0x10);
+    Wire.endTransmission();
   }
-  Serial.println("\nWi-Fi Connected!");
 
-  // Connect Firebase
+  // Connect Wi-Fi & Firebase
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  while (WiFi.status() != WL_CONNECTED) delay(500);
+  Serial.println("Wi-Fi Connected!");
+
   config.api_key = API_KEY;
   config.database_url = DATABASE_URL;
   auth.user.email = USER_EMAIL;
@@ -50,38 +59,63 @@ void setup() {
 }
 
 void loop() {
-  if (Firebase.ready() && millis() - lastSend > 2000) {
-    lastSend = millis();
+  //Read GPS 
+  while (Serial2.available()) gps.encode(Serial2.read());
 
-    // Read BH1750 Light
-    float lux = lightMeter.readLightLevel();
-
-    // Read MPU-6050 Accel
+  // MPU-6050 every 5ms 
+  if (mpuOk && millis() - lastSample >= 5) {
+    lastSample = millis();
     Wire.beginTransmission(0x69);
     Wire.write(0x3B);
     Wire.endTransmission(false);
     Wire.requestFrom(0x69, 6, true);
-    float ax = ((int16_t)(Wire.read() << 8 | Wire.read())) / 16384.0;
-    float ay = ((int16_t)(Wire.read() << 8 | Wire.read())) / 16384.0;
-    float az = ((int16_t)(Wire.read() << 8 | Wire.read())) / 16384.0;
-    float shockG = sqrt(ax * ax + ay * ay + az * az);
+    ax = ((int16_t)(Wire.read() << 8 | Wire.read())) / 4096.0;
+    ay = ((int16_t)(Wire.read() << 8 | Wire.read())) / 4096.0;
+    az = ((int16_t)(Wire.read() << 8 | Wire.read())) / 4096.0;
+    float g = sqrt(ax * ax + ay * ay + az * az);
+    if (g > maxG) maxG = g;
+  }
 
-    // Send to Firebase
-    FirebaseJson lightJson;
-    lightJson.set("lux", lux);
-    lightJson.set("box_open", lux > 15.0);
-    Firebase.RTDB.setJSON(&fbdo, "/transit_guard/light", &lightJson);
+  // Upload raw readings to Firebase every 2 seconds
+  if (Firebase.ready() && millis() - lastSend >= 2000) {
+    lastSend = millis();
+    FirebaseJson json;
+    json.set("status/online", true);
 
-    FirebaseJson motionJson;
-    motionJson.set("accel_x", ax);
-    motionJson.set("accel_y", ay);
-    motionJson.set("accel_z", az);
-    motionJson.set("shock_g", shockG);
-    motionJson.set("tamper_alert", shockG > 2.5);
-    Firebase.RTDB.setJSON(&fbdo, "/transit_guard/motion", &motionJson);
+    if (rtcOk) {
+      DateTime now = rtc.now();
+      char ts[20];
+      snprintf(ts, sizeof(ts), "%04d-%02d-%02d %02d:%02d:%02d",
+               now.year(), now.month(), now.day(), now.hour(), now.minute(), now.second());
+      json.set("status/timestamp", ts);
+    }
 
-    Firebase.RTDB.setBool(&fbdo, "/transit_guard/status/online", true);
+    if (bhOk) json.set("light/lux", lightMeter.readLightLevel());
 
-    Serial.printf("Sent -> Light: %.1f lx | Shock: %.2f g\n", lux, shockG);
+    if (mpuOk) {
+      json.set("motion/accel_x", ax);
+      json.set("motion/accel_y", ay);
+      json.set("motion/accel_z", az);
+      json.set("motion/shock_g", maxG);
+    }
+
+    if (bmpOk) {
+      json.set("environment/temperature", bmp.readTemperature());
+      json.set("environment/pressure", bmp.readPressure() / 100.0F);
+      json.set("environment/altitude", bmp.readAltitude(1013.25));
+    }
+
+    bool fix = gps.location.isValid();
+    json.set("gps/fix", fix);
+    json.set("gps/sats", gps.satellites.isValid() ? (int)gps.satellites.value() : 0);
+    if (fix) {
+      json.set("gps/lat", gps.location.lat());
+      json.set("gps/lng", gps.location.lng());
+      json.set("gps/speed_kmh", gps.speed.isValid() ? gps.speed.kmph() : 0.0);
+    }
+
+    Firebase.RTDB.updateNode(&fbdo, "/transit_guard", &json);
+    Serial.printf("Uploaded -> Shock: %.2fg | Fix: %s\n", maxG, fix ? "YES" : "NO");
+    maxG = 0;
   }
 }
