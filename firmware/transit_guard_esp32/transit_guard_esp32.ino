@@ -6,7 +6,14 @@
 #include <RTClib.h>
 #include <TinyGPSPlus.h>
 #include <Firebase_ESP_Client.h>
-#include "secrets.h"
+
+#define WIFI_SSID     "YOUR_WIFI_SSID"
+#define WIFI_PASSWORD "YOUR_WIFI_PASSWORD"
+
+#define API_KEY       "YOUR_FIREBASE_WEB_API_KEY"
+#define DATABASE_URL  "https://YOUR_PROJECT-default-rtdb.asia-southeast1.firebasedatabase.app/"
+#define USER_EMAIL    "YOUR_FIREBASE_AUTH_EMAIL"
+#define USER_PASSWORD "YOUR_FIREBASE_AUTH_PASSWORD"
 
 FirebaseData fbdo;
 FirebaseAuth auth;
