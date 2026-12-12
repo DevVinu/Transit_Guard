@@ -7,13 +7,13 @@
 #include <TinyGPSPlus.h>
 #include <Firebase_ESP_Client.h>
 
-#define WIFI_SSID     "YOUR_WIFI_SSID"
-#define WIFI_PASSWORD "YOUR_WIFI_PASSWORD"
+#define WIFI_SSID     "404"
+#define WIFI_PASSWORD "11111111"
 
-#define API_KEY       "YOUR_FIREBASE_WEB_API_KEY"
-#define DATABASE_URL  "https://YOUR_PROJECT-default-rtdb.asia-southeast1.firebasedatabase.app/"
-#define USER_EMAIL    "YOUR_FIREBASE_AUTH_EMAIL"
-#define USER_PASSWORD "YOUR_FIREBASE_AUTH_PASSWORD"
+#define API_KEY       "AIzaSyBzI9l1vOoIpTzsYSbjZFPBwonYhBmg7Co"
+#define DATABASE_URL  "https://transitguard-aa784-default-rtdb.asia-southeast1.firebasedatabase.app/"
+#define USER_EMAIL    "vinudana@gmail.com"
+#define USER_PASSWORD "123456"
 
 FirebaseData fbdo;
 FirebaseAuth auth;
