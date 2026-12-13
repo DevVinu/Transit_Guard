@@ -184,6 +184,18 @@
 
         <div class="widget kpi-widget">
           <div class="widget-header">
+            <h3>Air Quality (MQ)</h3>
+            <span class="badge offline" id="gasBadge">No data</span>
+          </div>
+          <div class="kpi-center">
+            <span class="kpi-label">Gas / Spoilage Level:</span>
+            <div class="kpi-value green" id="gasValue">0 <small>raw</small></div>
+            <span class="kpi-sub" id="gasVoltText">0.00 V (ADC)</span>
+          </div>
+        </div>
+
+        <div class="widget kpi-widget">
+          <div class="widget-header">
             <h3>Trip Peaks</h3>
             <div class="widget-actions">
               <span class="badge ok" id="summaryBadge">Monitoring</span>
@@ -308,6 +320,11 @@
             <span class="slider-title">Max Tilt</span>
             <strong class="slider-val" id="valTiltMax">45 &deg;</strong>
             <input class="slider" id="cfgTiltMax" type="range" min="20" max="90" step="5" />
+          </div>
+          <div class="slider-item">
+            <span class="slider-title">Gas Alert</span>
+            <strong class="slider-val" id="valGasMax">1800 raw</strong>
+            <input class="slider" id="cfgGasMax" type="range" min="500" max="3800" step="50" />
           </div>
         </div>
       </section>

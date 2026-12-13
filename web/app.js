@@ -20,6 +20,7 @@ const DEFAULT_CONFIG = {
   shockHeavy: 3.00,
   shockExtreme: 4.50,
   tiltMax: 45,
+  gasMax: 1800,
   shockAlertMin: "low"
 };
 
@@ -52,13 +53,14 @@ let latestLatLng = null;
 let tripPeakShock = 0;
 let tripTopSpeed = 0;
 let latestTempForChart = null;
-let activeAlerts = { light: null, motion: null, orientation: null, temp: null, speed: null };
+let activeAlerts = { light: null, motion: null, orientation: null, temp: null, speed: null, gas: null };
 const incidents = [];
 
 let lastLightData = null;
 let lastMotionData = null;
 let lastEnvData = null;
 let lastGpsData = null;
+let lastGasData = null;
 
 // Tab Navigation (Dashboard / Logs / Settings)
 const navTabs = document.querySelectorAll(".nav-tab");
@@ -96,7 +98,8 @@ const sliderMap = [
   ["cfgShockMed", "valShockMed", "shockMed", (v) => `${v.toFixed(2)} g`],
   ["cfgShockHeavy", "valShockHeavy", "shockHeavy", (v) => `${v.toFixed(2)} g`],
   ["cfgShockExtreme", "valShockExtreme", "shockExtreme", (v) => `${v.toFixed(2)} g`],
-  ["cfgTiltMax", "valTiltMax", "tiltMax", (v) => `${v}°`]
+  ["cfgTiltMax", "valTiltMax", "tiltMax", (v) => `${v}°`],
+  ["cfgGasMax", "valGasMax", "gasMax", (v) => `${v} raw`]
 ];
 
 function syncSliders() {
@@ -666,11 +669,48 @@ function evaluateGps(shouldLog) {
   }
 }
 
+let prevGasAlert = false;
+function evaluateGas(shouldLog) {
+  const gasEl = document.getElementById("gasValue");
+  const voltEl = document.getElementById("gasVoltText");
+  if (!lastGasData || lastGasData.raw === undefined) {
+    gasEl.innerHTML = "0 <small>raw</small>";
+    gasEl.className = "kpi-value green";
+    voltEl.textContent = "0.00 V (ADC)";
+    setBadge("gasBadge", "No data", "offline");
+    activeAlerts.gas = null;
+    updateAlertBanner();
+    return;
+  }
+
+  const raw = Number(lastGasData.raw);
+  const volt = lastGasData.voltage !== undefined ? Number(lastGasData.voltage) : (raw / 4095) * 3.3;
+  gasEl.innerHTML = `${raw} <small>raw</small>`;
+  voltEl.textContent = `${volt.toFixed(2)} V (ADC) · Limit: ${alertCfg.gasMax}`;
+
+  const isHigh = raw > alertCfg.gasMax;
+  gasEl.className = isHigh ? "kpi-value danger" : "kpi-value green";
+
+  if (isHigh) {
+    setBadge("gasBadge", "GAS ALERT", "danger");
+    activeAlerts.gas = `Gas/Spoilage detected (${raw} raw)`;
+    if (shouldLog && !prevGasAlert) {
+      logIncident("GAS ALERT", `${raw} raw / ${volt.toFixed(2)} V (limit ${alertCfg.gasMax})`);
+    }
+  } else {
+    setBadge("gasBadge", "NORMAL", "ok");
+    activeAlerts.gas = null;
+  }
+  prevGasAlert = isHigh;
+  updateAlertBanner();
+}
+
 function evaluateAll() {
   evaluateLight(false);
   evaluateMotion(false);
   evaluateEnv(false);
   evaluateGps(false);
+  evaluateGas(false);
 }
 
 // Initialize Firebase
@@ -693,4 +733,5 @@ db.ref("transit_guard/status").on("value", (snap) => {
 db.ref("transit_guard/light").on("value", (snap) => { lastLightData = snap.val(); evaluateLight(true); });
 db.ref("transit_guard/motion").on("value", (snap) => { lastMotionData = snap.val(); evaluateMotion(true); });
 db.ref("transit_guard/environment").on("value", (snap) => { lastEnvData = snap.val(); evaluateEnv(true); });
+db.ref("transit_guard/air_quality").on("value", (snap) => { lastGasData = snap.val(); evaluateGas(true); });
 db.ref("transit_guard/gps").on("value", (snap) => { lastGpsData = snap.val(); evaluateGps(true); });
