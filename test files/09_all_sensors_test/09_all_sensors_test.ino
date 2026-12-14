@@ -1,12 +1,16 @@
 
 
 #include <Wire.h>
+#include <SPI.h>
+#include <SD.h>
 #include <BH1750.h>
 #include <Adafruit_BMP280.h>
 #include <RTClib.h>
 #include <TinyGPSPlus.h>
 
-#define MPU_ADDR 0x69
+#define MPU_ADDR  0x69
+#define SD_CS_PIN 5
+#define MQ_PIN    34
 
 BH1750 lightMeter;
 Adafruit_BMP280 bmp;
@@ -17,6 +21,7 @@ bool bhReady  = false;
 bool bmpReady = false;
 bool rtcReady = false;
 bool mpuReady = false;
+bool sdReady  = false;
 
 unsigned long lastSample = 0;
 unsigned long lastPrint  = 0;
@@ -24,13 +29,14 @@ float maxShockG = 0;
 
 void setup() {
   Serial.begin(115200);
-  delay(500);
+  delay(1000);
 
   Wire.begin(21, 22);
   Wire.setTimeOut(100);
   Serial2.begin(9600, SERIAL_8N1, 16, 17); // NEO-6M GPS
+  analogReadResolution(12);
 
-  Serial.println("\n=== Transit Guard: 5-Sensor Test ===");
+  Serial.println("\n=== Transit Guard: All-Sensors + SD Test ===");
 
   bhReady  = lightMeter.begin(BH1750::CONTINUOUS_HIGH_RES_MODE, 0x23, &Wire);
   bmpReady = bmp.begin(0x76) || bmp.begin(0x77);
@@ -51,10 +57,14 @@ void setup() {
     Wire.endTransmission();
   }
 
+  sdReady = SD.begin(SD_CS_PIN);
+
   Serial.println(bhReady  ? "[OK] BH1750"   : "[MISS] BH1750");
   Serial.println(bmpReady ? "[OK] BMP280"   : "[MISS] BMP280");
   Serial.println(rtcReady ? "[OK] DS3231"   : "[MISS] DS3231");
   Serial.println(mpuReady ? "[OK] MPU-6050" : "[MISS] MPU-6050");
+  Serial.println(sdReady  ? "[OK] MicroSD"  : "[MISS] MicroSD");
+  Serial.println("[OK] MQ Gas Sensor on GPIO 34");
   Serial.println("[OK] NEO-6M GPS listening on RX2=16, TX2=17");
   Serial.println("");
  
@@ -111,6 +121,10 @@ void loop() {
       Serial.printf("SHOCK: %.2f g (%s)\n", maxShockG, lvl);
       maxShockG = 0;
     }
+
+    int mqRaw = analogRead(MQ_PIN);
+    float mqVolt = (mqRaw / 4095.0) * 3.3;
+    Serial.printf("GAS  : %4d raw | %.2f V (GPIO34)\n", mqRaw, mqVolt);
 
     if (gps.location.isValid()) {
       Serial.printf("GPS  : %.6f, %.6f | %.1f km/h | Sats: %u\n",

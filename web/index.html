@@ -9,6 +9,7 @@
   <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
   <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
   <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-auth.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-firestore.js"></script>
 
   <!-- Leaflet Map -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
@@ -56,9 +57,15 @@
     <!-- VIEW 1: DASHBOARD -->
     <div id="viewDashboard" class="page-view">
       <!-- Active Alert Banner (Dashboard Only) -->
-      <div class="alert-banner hidden" id="alertBanner">
-        <strong>ALERT:</strong>
-        <span id="alertMessage">Tamper or shock event detected.</span>
+      <div class="alert-banner hidden" id="alertBanner" role="alert">
+        <div class="alert-left">
+          <span class="alert-pulse"></span>
+          <div class="alert-content">
+            <span class="alert-title">ACTIVE CARGO ALERT</span>
+            <div class="alert-pills" id="alertMessage"></div>
+          </div>
+        </div>
+        <button class="alert-close" id="closeAlertBtn" type="button" title="Dismiss alert" aria-label="Dismiss alert">&times;</button>
       </div>
       <!-- Top Bento Section: Tall 2-Row Map + Sensor Cards -->
       <section class="bento-main">
@@ -185,13 +192,13 @@
 
         <div class="widget kpi-widget">
           <div class="widget-header">
-            <h3>Air Quality (MQ)</h3>
+            <h3>Air Quality (MQ-135)</h3>
             <span class="badge offline" id="gasBadge">No data</span>
           </div>
           <div class="kpi-center">
             <span class="kpi-label">Gas / Spoilage Level:</span>
             <div class="kpi-value green" id="gasValue">0 <small>raw</small></div>
-            <span class="kpi-sub" id="gasVoltText">0.00 V (ADC)</span>
+            <span class="kpi-sub" id="gasVoltText">0.00 V (ADC) · 0.00 V (AO)</span>
           </div>
         </div>
 
@@ -262,6 +269,10 @@
           <div class="status-item">
             <span class="setting-label">Trip Alerts</span>
             <strong id="summaryAlertsValue">0</strong>
+          </div>
+          <div class="status-item">
+            <span class="setting-label">MicroSD Card</span>
+            <strong id="sdCardStatus">Unknown</strong>
           </div>
         </div>
       </section>

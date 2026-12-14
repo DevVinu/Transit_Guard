@@ -1,11 +1,11 @@
 const firebaseConfig = {
-  apiKey: "",
-  authDomain: "",
-  databaseURL: "",
-  projectId: "",
-  storageBucket: "",
-  messagingSenderId: "",
-  appId: ""
+  apiKey: "AIzaSyBzI9l1vOoIpTzsYSbjZFPBwonYhBmg7Co",
+  authDomain: "transitguard-aa784.firebaseapp.com",
+  databaseURL: "https://transitguard-aa784-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "transitguard-aa784",
+  storageBucket: "transitguard-aa784.firebasestorage.app",
+  messagingSenderId: "438828011366",
+  appId: "1:438828011366:web:44dcad6c0a22a98e6882a7"
 };
 
 const DEFAULT_CONFIG = {
@@ -342,14 +342,30 @@ function updateSummary() {
   setBadge("summaryBadge", activeCount > 0 ? `${activeCount} Active` : "Monitoring", activeCount > 0 ? "danger" : "ok");
 }
 
+let dismissedAlertKey = "";
+
+const closeAlertBtn = document.getElementById("closeAlertBtn");
+if (closeAlertBtn) {
+  closeAlertBtn.addEventListener("click", () => {
+    dismissedAlertKey = Object.values(activeAlerts).filter(Boolean).join("|");
+    document.getElementById("alertBanner").classList.add("hidden");
+  });
+}
+
 function updateAlertBanner() {
   const banner = document.getElementById("alertBanner");
   const messageElement = document.getElementById("alertMessage");
   const messages = Object.values(activeAlerts).filter(Boolean);
-  if (messages.length === 0) banner.classList.add("hidden");
-  else {
+  const currentKey = messages.join("|");
+
+  if (messages.length === 0) {
+    dismissedAlertKey = "";
+    banner.classList.add("hidden");
+  } else if (currentKey === dismissedAlertKey) {
+    banner.classList.add("hidden");
+  } else {
     banner.classList.remove("hidden");
-    messageElement.textContent = messages.join("  |  ");
+    messageElement.innerHTML = messages.map((m) => `<span class="alert-pill">${m}</span>`).join("");
   }
   updateSummary();
 }
@@ -376,6 +392,16 @@ function logIncident(eventType, details) {
   incidents.unshift({ time: currentRtcTime, event: eventType, details, location: currentCoords });
   if (incidents.length > 50) incidents.pop();
   renderIncidents();
+
+  if (typeof fs !== "undefined" && auth.currentUser) {
+    fs.collection("incidents").add({
+      timestamp: currentRtcTime,
+      createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+      event: eventType,
+      details,
+      location: currentCoords
+    }).catch((err) => console.warn("Firestore incident save failed:", err.message));
+  }
 }
 
 const clearLogBtn = document.getElementById("clearLogBtn");
@@ -547,6 +573,18 @@ function evaluateEnv(shouldLog) {
   }
 }
 
+function haversineMeters(lat1, lon1, lat2, lon2) {
+  const R = 6371000;
+  const toRad = (d) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a = Math.sin(dLat / 2) ** 2 +
+            Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+let lastAcceptedGps = null;
+
 function evaluateGps(shouldLog) {
   const mapLink = document.getElementById("gpsMapLink");
   const speedElement = document.getElementById("speedValue");
@@ -566,12 +604,40 @@ function evaluateGps(shouldLog) {
     return;
   }
 
-  const latitude = Number(lastGpsData.lat);
-  const longitude = Number(lastGpsData.lng);
-  const speedNumber = Number(lastGpsData.speed_kmh || 0);
+  let latitude = Number(lastGpsData.lat);
+  let longitude = Number(lastGpsData.lng);
+  let speedNumber = Number(lastGpsData.speed_kmh || 0);
+  const satellites = Number(lastGpsData.sats || 0);
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || (latitude === 0 && longitude === 0)) return;
+
+  // 1. Require at least 4 satellites for reliable 3D accuracy
+  if (satellites > 0 && satellites < 4) {
+    setBadge("mapStatusBadge", `Weak Fix (${satellites} sats)`, "warn");
+    return;
+  }
+
+  // 2. Website-side jitter & glitch filter (keeps .ino raw-only)
+  if (lastAcceptedGps) {
+    const distM = haversineMeters(lastAcceptedGps[0], lastAcceptedGps[1], latitude, longitude);
+    if (distM > 500) {
+      // Reject sudden impossible teleport spikes
+      return;
+    }
+    if (distM < 8 && speedNumber < 2.5) {
+      // Stationary deadband: clamp jitter & drift speed to 0
+      latitude = lastAcceptedGps[0];
+      longitude = lastAcceptedGps[1];
+      speedNumber = 0;
+    } else {
+      // Smooth slight zig-zags with EMA (alpha = 0.35)
+      latitude = lastAcceptedGps[0] * 0.65 + latitude * 0.35;
+      longitude = lastAcceptedGps[1] * 0.65 + longitude * 0.35;
+    }
+  }
+  lastAcceptedGps = [latitude, longitude];
+  if (speedNumber < 1.5) speedNumber = 0;
+
   const speed = speedNumber.toFixed(1);
-  const satellites = lastGpsData.sats || 0;
-  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
 
   if (speedNumber > tripTopSpeed) tripTopSpeed = speedNumber;
   latestLatLng = [latitude, longitude];
@@ -596,7 +662,8 @@ function evaluateGps(shouldLog) {
   mapLink.href = `https://www.google.com/maps?q=${latitude},${longitude}`;
   mapLink.className = "mini-btn";
   if (shouldLog) {
-    if (!gpsMarker) {
+    const firstMarker = !gpsMarker;
+    if (firstMarker) {
       gpsMarker = L.marker(latestLatLng).addTo(map);
       map.setView(latestLatLng, 16);
     } else {
@@ -604,8 +671,10 @@ function evaluateGps(shouldLog) {
       map.panTo(latestLatLng);
     }
     gpsMarker.bindPopup(`<b>Transit Guard</b><br>Speed: ${speed} km/h<br>Sats: ${satellites}`);
+    if (firstMarker) gpsMarker.openPopup();
     routeCoords.push(latestLatLng);
     routeLine.setLatLngs(routeCoords);
+    setTimeout(() => map.invalidateSize(), 100);
   }
 }
 
@@ -625,20 +694,25 @@ function evaluateGas(shouldLog) {
 
   const raw = Number(lastGasData.raw);
   const volt = lastGasData.voltage !== undefined ? Number(lastGasData.voltage) : (raw / 4095) * 3.3;
+  const aoVolt = lastGasData.sensor_volt !== undefined ? Number(lastGasData.sensor_volt) : volt * 1.5;
   gasEl.innerHTML = `${raw} <small>raw</small>`;
-  voltEl.textContent = `${volt.toFixed(2)} V (ADC) · Limit: ${alertCfg.gasMax}`;
+  voltEl.textContent = `${volt.toFixed(2)} V (ADC) · ${aoVolt.toFixed(2)} V (AO) · Limit: ${alertCfg.gasMax}`;
 
-  const isHigh = raw > alertCfg.gasMax;
+  const isHigh = raw >= alertCfg.gasMax;
+  const isElevated = !isHigh && raw >= alertCfg.gasMax * 0.75;
   gasEl.className = isHigh ? "kpi-value danger" : "kpi-value green";
 
   if (isHigh) {
     setBadge("gasBadge", "GAS ALERT", "danger");
     activeAlerts.gas = `Gas/Spoilage detected (${raw} raw)`;
     if (shouldLog && !prevGasAlert) {
-      logIncident("GAS ALERT", `${raw} raw / ${volt.toFixed(2)} V (limit ${alertCfg.gasMax})`);
+      logIncident("GAS ALERT", `${raw} raw / ${aoVolt.toFixed(2)} V AO (limit ${alertCfg.gasMax})`);
     }
+  } else if (isElevated) {
+    setBadge("gasBadge", "ELEVATED", "warn");
+    activeAlerts.gas = null;
   } else {
-    setBadge("gasBadge", "NORMAL", "ok");
+    setBadge("gasBadge", "FRESH / OK", "ok");
     activeAlerts.gas = null;
   }
   prevGasAlert = isHigh;
@@ -660,13 +734,89 @@ setTimeout(() => {
   setTimeout(() => map.invalidateSize(), 200);
 }, 1200);
 
-// Firebase Authentication and Realtime Database
+// Firebase Authentication, Realtime Database, and Cloud Firestore
 firebase.initializeApp(firebaseConfig);
 const auth = firebase.auth();
 const db = firebase.database();
+const fs = firebase.firestore();
+let historyLoaded = false;
+
+async function loadPreviousHistory() {
+  if (historyLoaded) return;
+  historyLoaded = true;
+  try {
+    const incSnap = await fs.collection("incidents")
+      .orderBy("createdAt", "desc")
+      .limit(50)
+      .get();
+
+    if (!incSnap.empty) {
+      incidents.length = 0;
+      incSnap.forEach((doc) => {
+        const d = doc.data();
+        incidents.push({
+          time: d.timestamp || "-",
+          event: d.event || "-",
+          details: d.details || "-",
+          location: d.location || "No GPS fix"
+        });
+      });
+      renderIncidents();
+    }
+
+    const readSnap = await fs.collection("readings")
+      .orderBy("timestamp", "desc")
+      .limit(30)
+      .get();
+
+    if (!readSnap.empty) {
+      const docs = [];
+      readSnap.forEach((doc) => docs.push(doc.data()));
+      docs.reverse().forEach((d) => {
+        const parsed = d.timestamp ? new Date(String(d.timestamp).replace(" ", "T")) : new Date();
+        rawChartHistory.push({
+          ts: Number.isNaN(parsed.getTime()) ? new Date() : parsed,
+          shock: Number(d.shock_g || 0),
+          temp: Number(d.temperature || 0)
+        });
+
+        const hLat = Number(d.lat);
+        const hLng = Number(d.lng);
+        if (Number.isFinite(hLat) && Number.isFinite(hLng) && (hLat !== 0 || hLng !== 0)) {
+          routeCoords.push([hLat, hLng]);
+        }
+      });
+      rebuildChart();
+
+      if (routeCoords.length > 0 && !latestLatLng) {
+        const lastPt = routeCoords[routeCoords.length - 1];
+        latestLatLng = lastPt;
+        recenterBtn.disabled = false;
+        const mapLink = document.getElementById("gpsMapLink");
+        if (mapLink) {
+          mapLink.href = `https://www.google.com/maps?q=${lastPt[0]},${lastPt[1]}`;
+          mapLink.className = "mini-btn";
+        }
+        routeLine.setLatLngs(routeCoords);
+        if (!gpsMarker) {
+          gpsMarker = L.marker(lastPt).addTo(map);
+        } else {
+          gpsMarker.setLatLng(lastPt);
+        }
+        gpsMarker.bindPopup(`<b>Last Known Location</b><br>${lastPt[0].toFixed(5)}, ${lastPt[1].toFixed(5)}`).openPopup();
+        map.setView(lastPt, 15);
+        setBadge("mapStatusBadge", "Last Known", "warn");
+        setTimeout(() => map.invalidateSize(), 100);
+      }
+    }
+  } catch (err) {
+    console.warn("Could not load Firestore history:", err.message);
+  }
+}
 
 function attachDatabaseListeners() {
   console.log("Firebase authentication successful. Attaching database listeners...");
+  loadPreviousHistory();
 
   db.ref(".info/connected").on("value", (snapshot) => {
     const connected = snapshot.val() === true;
@@ -697,6 +847,15 @@ function attachDatabaseListeners() {
   db.ref("transit_guard/air_quality").on("value", (snapshot) => {
     lastGasData = snapshot.val();
     evaluateGas(true);
+  });
+  db.ref("transit_guard/sd").on("value", (snapshot) => {
+    const sd = snapshot.val();
+    const el = document.getElementById("sdCardStatus");
+    if (!el) return;
+    if (!sd) { el.textContent = "Unknown"; return; }
+    el.textContent = sd.ok
+      ? `OK (${sd.used_mb || 0} / ${sd.total_mb || 0} MB${sd.queued ? " · Syncing" : ""})`
+      : "Failed / Missing";
   });
   db.ref("transit_guard/gps").on("value", (snapshot) => {
     lastGpsData = snapshot.val();

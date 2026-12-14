@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Transit Guard — MicroSD Card Test</title>
+  <style>
+    :root {
+      --bg: #0f1419;
+      --card: #182028;
+      --border: #2a3642;
+      --text: #e6edf3;
+      --muted: #8b9bb0;
+      --green: #2ea043;
+      --red: #f85149;
+      --blue: #58a6ff;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; padding: 24px; background: var(--bg); color: var(--text); }
+    .wrap { max-width: 900px; margin: 0 auto; display: grid; gap: 16px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+    }
+    h1 { margin: 0 0 6px; font-size: 1.35rem; }
+    h2 { margin: 0 0 12px; font-size: 1.05rem; color: var(--blue); }
+    p.sub { margin: 0; color: var(--muted); font-size: 0.9rem; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    input[type="text"], textarea {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 0.95rem;
+    }
+    input[type="text"] { flex: 1; min-width: 180px; }
+    textarea { width: 100%; min-height: 80px; resize: vertical; }
+    button {
+      border: none;
+      border-radius: 8px;
+      padding: 10px 16px;
+      font-weight: 600;
+      cursor: pointer;
+      color: #fff;
+      background: var(--blue);
+    }
+    button.green { background: var(--green); }
+    button.red { background: var(--red); }
+    button.secondary { background: #30363d; }
+    .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-top: 12px; }
+    .stat { background: #0d1117; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+    .stat span { display: block; font-size: 0.78rem; color: var(--muted); }
+    .stat strong { font-size: 1rem; }
+    .file-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 10px;
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      margin-bottom: 8px;
+    }
+    pre {
+      margin: 0;
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      min-height: 120px;
+      max-height: 300px;
+      overflow: auto;
+      white-space: pre-wrap;
+      font-family: Consolas, monospace;
+      font-size: 0.9rem;
+    }
+    .msg { margin-top: 10px; font-size: 0.9rem; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>MicroSD Card Read / Write Test</h1>
+      <p class="sub">Flash <code>SD_Web_Test.ino</code> to your ESP32, enter its IP address below, and test SD I/O.</p>
+    </div>
+
+    <div class="card">
+      <h2>1. Connect to ESP32</h2>
+      <div class="row">
+        <input type="text" id="espIp" placeholder="e.g. http://192.168.1.50" />
+        <button onclick="checkStatus()">Check SD Status</button>
+        <button class="secondary" onclick="listFiles()">Refresh Files</button>
+      </div>
+      <div class="grid2">
+        <div class="stat"><span>SD Status</span><strong id="sdStatus">Not checked</strong></div>
+        <div class="stat"><span>Card Type</span><strong id="sdType">-</strong></div>
+        <div class="stat"><span>Total Size</span><strong id="sdTotal">-</strong></div>
+        <div class="stat"><span>Used Space</span><strong id="sdUsed">-</strong></div>
+      </div>
+      <div class="msg" id="connMsg"></div>
+    </div>
+
+    <div class="card">
+      <h2>2. Write / Append Data to SD Card</h2>
+      <div class="row" style="margin-bottom:10px;">
+        <input type="text" id="fileName" value="/test.txt" placeholder="/test.txt" />
+      </div>
+      <textarea id="fileText" placeholder="Enter text or sensor sample to save on the SD card...">Hello from Transit Guard SD Web Test!</textarea>
+      <div class="row" style="margin-top:10px;">
+        <button class="green" onclick="writeSd('append')">Append Line</button>
+        <button onclick="writeSd('write')">Overwrite File</button>
+        <button class="secondary" onclick="readSd()">Read File</button>
+        <button class="red" onclick="deleteSd()">Delete File</button>
+      </div>
+      <div class="msg" id="writeMsg"></div>
+    </div>
+
+    <div class="card">
+      <h2>3. Files on SD Card</h2>
+      <div id="fileList"><p class="sub">Click "Refresh Files" after connecting.</p></div>
+    </div>
+
+    <div class="card">
+      <h2>4. SD Card File Output (<span id="viewingName">/test.txt</span>)</h2>
+      <pre id="fileOutput">No data read yet.</pre>
+    </div>
+  </div>
+
+  <script>
+    const ipInput = document.getElementById("espIp");
+    ipInput.value = localStorage.getItem("tg_sd_test_ip") || "http://192.168.1.50";
+
+    function baseUrl() {
+      let url = ipInput.value.trim().replace(/\/+$/, "");
+      if (url && !/^https?:\/\//i.test(url)) url = "http://" + url;
+      localStorage.setItem("tg_sd_test_ip", url);
+      return url;
+    }
+
+    async function checkStatus() {
+      const msg = document.getElementById("connMsg");
+      msg.textContent = "Checking...";
+      try {
+        const res = await fetch(`${baseUrl()}/status`);
+        const data = await res.json();
+        document.getElementById("sdStatus").textContent = data.ok ? "OK (Mounted)" : "FAILED";
+        document.getElementById("sdType").textContent = data.cardType || "-";
+        document.getElementById("sdTotal").textContent = data.totalMB ? `${data.totalMB} MB` : "-";
+        document.getElementById("sdUsed").textContent = data.usedMB !== undefined ? `${data.usedMB} MB` : "-";
+        msg.textContent = data.ok ? "Connected to ESP32 SD card!" : "ESP32 reached, but SD card failed to mount.";
+        if (data.ok) listFiles();
+      } catch (err) {
+        msg.textContent = "Could not reach ESP32. Check IP address and make sure PC & ESP32 are on the same Wi-Fi.";
+      }
+    }
+
+    async function listFiles() {
+      const listEl = document.getElementById("fileList");
+      try {
+        const res = await fetch(`${baseUrl()}/list`);
+        const files = await res.json();
+        if (!files.length) {
+          listEl.innerHTML = '<p class="sub">SD card is empty.</p>';
+          return;
+        }
+        listEl.innerHTML = "";
+        files.forEach((f) => {
+          const row = document.createElement("div");
+          row.className = "file-item";
+          row.innerHTML = `
+            <span><strong>${f.name}</strong> <small style="color:#8b9bb0">(${f.size} bytes)</small></span>
+            <div class="row">
+              <button class="secondary" onclick="selectAndRead('${f.name}')">Read</button>
+            </div>
+          `;
+          listEl.appendChild(row);
+        });
+      } catch {
+        listEl.innerHTML = '<p class="sub">Failed to list files.</p>';
+      }
+    }
+
+    function selectAndRead(name) {
+      document.getElementById("fileName").value = name.startsWith("/") ? name : "/" + name;
+      readSd();
+    }
+
+    async function readSd() {
+      const name = document.getElementById("fileName").value.trim();
+      document.getElementById("viewingName").textContent = name;
+      const out = document.getElementById("fileOutput");
+      try {
+        const res = await fetch(`${baseUrl()}/read?file=${encodeURIComponent(name)}`);
+        out.textContent = await res.text();
+      } catch {
+        out.textContent = "Error reading file from ESP32.";
+      }
+    }
+
+    async function writeSd(mode) {
+      const name = document.getElementById("fileName").value.trim();
+      const text = document.getElementById("fileText").value;
+      const msg = document.getElementById("writeMsg");
+      try {
+        const res = await fetch(
+          `${baseUrl()}/write?file=${encodeURIComponent(name)}&mode=${mode}&text=${encodeURIComponent(text)}`
+        );
+        msg.textContent = await res.text();
+        await readSd();
+        await listFiles();
+      } catch {
+        msg.textContent = "Error writing to SD card.";
+      }
+    }
+
+    async function deleteSd() {
+      const name = document.getElementById("fileName").value.trim();
+      const msg = document.getElementById("writeMsg");
+      try {
+        const res = await fetch(`${baseUrl()}/delete?file=${encodeURIComponent(name)}`);
+        msg.textContent = await res.text();
+        document.getElementById("fileOutput").textContent = "(Deleted)";
+        await listFiles();
+      } catch {
+        msg.textContent = "Error deleting file.";
+      }
+    }
+  </script>
+</body>
+</html>
