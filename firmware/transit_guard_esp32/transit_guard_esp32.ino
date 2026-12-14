@@ -1,12 +1,23 @@
-
 #include <WiFi.h>
 #include <Wire.h>
+#include <SPI.h>
+#include <SD.h>
 #include <BH1750.h>
 #include <Adafruit_BMP280.h>
 #include <RTClib.h>
 #include <TinyGPSPlus.h>
 #include <Firebase_ESP_Client.h>
-#include "secrets.h"
+
+#define WIFI_SSID     "404"
+#define WIFI_PASSWORD "11111111"
+
+#define API_KEY       "AIzaSyBzI9l1vOoIpTzsYSbjZFPBwonYhBmg7Co"
+#define DATABASE_URL  "https://transitguard-aa784-default-rtdb.asia-southeast1.firebasedatabase.app/"
+#define USER_EMAIL    "vinudana@gmail.com"
+#define USER_PASSWORD "123456"
+
+#define SD_CS_PIN     5
+#define MQ_PIN        34
 
 FirebaseData fbdo;
 FirebaseAuth auth;
@@ -17,15 +28,112 @@ Adafruit_BMP280 bmp;
 RTC_DS3231 rtc;
 TinyGPSPlus gps;
 
-bool bhOk, bmpOk, rtcOk, mpuOk;
-unsigned long lastSend = 0, lastSample = 0;
+bool bhOk, bmpOk, rtcOk, mpuOk, sdOk;
+bool firebaseStarted = false;
+unsigned long lastSend = 0, lastSample = 0, lastWifiRetry = 0;
 float maxG = 0, ax = 0, ay = 0, az = 0;
+
+// Queue helper: appends one JSON line to /offline_queue.jsonl on SD
+void queueOfflineReading(const String &jsonStr) {
+  if (!sdOk) return;
+  File q = SD.open("/offline_queue.jsonl", FILE_APPEND);
+  if (q) {
+    q.println(jsonStr);
+    q.close();
+  }
+}
+
+// Permanent CSV log helper: appends every reading to /transit_log.csv
+void appendCsvLog(const char *ts, float lux, float temp, float press, float alt,
+                  float shock, int mqRaw, float mqVolt, bool fix, double lat, double lng, float spd) {
+  if (!sdOk) return;
+  bool newFile = !SD.exists("/transit_log.csv");
+  File f = SD.open("/transit_log.csv", FILE_APPEND);
+  if (!f) return;
+  if (newFile) {
+    f.println("timestamp,lux,temp_c,pressure_hpa,altitude_m,shock_g,mq_raw,mq_volt,gps_fix,lat,lng,speed_kmh");
+  }
+  f.printf("%s,%.2f,%.2f,%.2f,%.2f,%.2f,%d,%.3f,%d,%.6f,%.6f,%.2f\n",
+           ts, lux, temp, press, alt, shock, mqRaw, mqVolt, fix ? 1 : 0, lat, lng, spd);
+  f.close();
+}
+
+// Uploads buffered offline readings to /transit_guard_history when Wi-Fi & Firebase are ready
+void syncOfflineQueue() {
+  if (!sdOk || !firebaseStarted || WiFi.status() != WL_CONNECTED || !Firebase.ready()) return;
+  if (!SD.exists("/offline_queue.jsonl")) return;
+
+  File q = SD.open("/offline_queue.jsonl", FILE_READ);
+  if (!q) return;
+
+  // Read remaining lines if any fail mid-sync
+  String remaining = "";
+  int uploaded = 0;
+  bool failed = false;
+
+  while (q.available()) {
+    String line = q.readStringUntil('\n');
+    line.trim();
+    if (line.length() == 0) continue;
+
+    if (!failed && WiFi.status() == WL_CONNECTED && Firebase.ready()) {
+      FirebaseJson queuedJson;
+      queuedJson.setJsonData(line);
+      if (Firebase.RTDB.pushJSON(&fbdo, "/transit_guard_history", &queuedJson)) {
+        uploaded++;
+      } else {
+        failed = true;
+        remaining += line + "\n";
+      }
+    } else {
+      remaining += line + "\n";
+    }
+
+    // Keep GPS & MPU responsive during large syncs (sync up to 5 per cycle)
+    if (uploaded >= 5 && q.available()) {
+      while (q.available()) {
+        String rest = q.readStringUntil('\n');
+        rest.trim();
+        if (rest.length() > 0) remaining += rest + "\n";
+      }
+      break;
+    }
+  }
+  q.close();
+
+  SD.remove("/offline_queue.jsonl");
+  if (remaining.length() > 0) {
+    File out = SD.open("/offline_queue.jsonl", FILE_WRITE);
+    if (out) {
+      out.print(remaining);
+      out.close();
+    }
+  }
+
+  if (uploaded > 0) {
+    Serial.printf("Synced %d offline reading(s) to Firebase history.\n", uploaded);
+  }
+}
+
+void startFirebaseIfConnected() {
+  if (firebaseStarted || WiFi.status() != WL_CONNECTED) return;
+  config.api_key = API_KEY;
+  config.database_url = DATABASE_URL;
+  auth.user.email = USER_EMAIL;
+  auth.user.password = USER_PASSWORD;
+  config.timeout.serverResponse = 10 * 1000;
+  Firebase.begin(&config, &auth);
+  Firebase.reconnectNetwork(true);
+  firebaseStarted = true;
+  Serial.println("Firebase initialized.");
+}
 
 void setup() {
   Serial.begin(115200);
   Wire.begin(21, 22);
   Wire.setTimeOut(100);
   Serial2.begin(9600, SERIAL_8N1, 16, 17);
+  analogReadResolution(12);
 
   // Start I2C sensors
   bhOk  = lightMeter.begin(BH1750::CONTINUOUS_HIGH_RES_MODE, 0x23, &Wire);
@@ -45,24 +153,40 @@ void setup() {
     Wire.endTransmission();
   }
 
-  // Connect Wi-Fi & Firebase
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  while (WiFi.status() != WL_CONNECTED) delay(500);
-  Serial.println("Wi-Fi Connected!");
+  // Start MicroSD card (CS = GPIO 5)
+  sdOk = SD.begin(SD_CS_PIN);
+  Serial.println(sdOk ? "SD Card Ready!" : "SD Card failed or missing.");
 
-  config.api_key = API_KEY;
-  config.database_url = DATABASE_URL;
-  auth.user.email = USER_EMAIL;
-  auth.user.password = USER_PASSWORD;
-  Firebase.begin(&config, &auth);
-  Firebase.reconnectNetwork(true);
+  // Non-blocking Wi-Fi start (wait up to 6s so offline boot still logs to SD)
+  WiFi.mode(WIFI_STA);
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  unsigned long wifiStart = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - wifiStart < 6000) {
+    delay(250);
+  }
+
+  if (WiFi.status() == WL_CONNECTED) {
+    Serial.println("Wi-Fi Connected!");
+    startFirebaseIfConnected();
+  } else {
+    Serial.println("No Wi-Fi at boot -> Running in offline SD logging mode.");
+  }
 }
 
 void loop() {
-  //Read GPS 
+  // Read GPS
   while (Serial2.available()) gps.encode(Serial2.read());
 
-  // MPU-6050 every 5ms 
+  // Reconnect Wi-Fi periodically if offline
+  if (WiFi.status() != WL_CONNECTED && millis() - lastWifiRetry >= 15000) {
+    lastWifiRetry = millis();
+    WiFi.reconnect();
+  } else if (WiFi.status() == WL_CONNECTED && !firebaseStarted) {
+    Serial.println("Wi-Fi Reconnected!");
+    startFirebaseIfConnected();
+  }
+
+  // MPU-6050 every 5ms
   if (mpuOk && millis() - lastSample >= 5) {
     lastSample = millis();
     Wire.beginTransmission(0x69);
@@ -76,21 +200,22 @@ void loop() {
     if (g > maxG) maxG = g;
   }
 
-  // Upload raw readings to Firebase every 2 seconds
-  if (Firebase.ready() && millis() - lastSend >= 2000) {
+  // Read, log to SD, and upload/queue every 2 seconds
+  if (millis() - lastSend >= 2000) {
     lastSend = millis();
     FirebaseJson json;
     json.set("status/online", true);
 
+    char ts[20] = "0000-00-00 00:00:00";
     if (rtcOk) {
       DateTime now = rtc.now();
-      char ts[20];
       snprintf(ts, sizeof(ts), "%04d-%02d-%02d %02d:%02d:%02d",
                now.year(), now.month(), now.day(), now.hour(), now.minute(), now.second());
-      json.set("status/timestamp", ts);
     }
+    json.set("status/timestamp", ts);
 
-    if (bhOk) json.set("light/lux", lightMeter.readLightLevel());
+    float lux = bhOk ? lightMeter.readLightLevel() : 0.0;
+    if (bhOk) json.set("light/lux", lux);
 
     if (mpuOk) {
       json.set("motion/accel_x", ax);
@@ -99,23 +224,56 @@ void loop() {
       json.set("motion/shock_g", maxG);
     }
 
+    float temp = 0.0, press = 0.0, alt = 0.0;
     if (bmpOk) {
-      json.set("environment/temperature", bmp.readTemperature());
-      json.set("environment/pressure", bmp.readPressure() / 100.0F);
-      json.set("environment/altitude", bmp.readAltitude(1013.25));
+      temp = bmp.readTemperature();
+      press = bmp.readPressure() / 100.0F;
+      alt = bmp.readAltitude(1013.25);
+      json.set("environment/temperature", temp);
+      json.set("environment/pressure", press);
+      json.set("environment/altitude", alt);
     }
 
+    // MQ Gas Sensor (GPIO 34 via 10k + 20k voltage divider)
+    int mqRaw = analogRead(MQ_PIN);
+    float mqVolt = (mqRaw / 4095.0) * 3.3;
+    json.set("air_quality/raw", mqRaw);
+    json.set("air_quality/voltage", mqVolt);
+
     bool fix = gps.location.isValid();
+    double lat = fix ? gps.location.lat() : 0.0;
+    double lng = fix ? gps.location.lng() : 0.0;
+    float spd = (fix && gps.speed.isValid()) ? gps.speed.kmph() : 0.0;
+
     json.set("gps/fix", fix);
     json.set("gps/sats", gps.satellites.isValid() ? (int)gps.satellites.value() : 0);
     if (fix) {
-      json.set("gps/lat", gps.location.lat());
-      json.set("gps/lng", gps.location.lng());
-      json.set("gps/speed_kmh", gps.speed.isValid() ? gps.speed.kmph() : 0.0);
+      json.set("gps/lat", lat);
+      json.set("gps/lng", lng);
+      json.set("gps/speed_kmh", spd);
     }
 
-    Firebase.RTDB.updateNode(&fbdo, "/transit_guard", &json);
-    Serial.printf("Uploaded -> Shock: %.2fg | Fix: %s\n", maxG, fix ? "YES" : "NO");
+    // Always append to permanent SD CSV log
+    appendCsvLog(ts, lux, temp, press, alt, maxG, mqRaw, mqVolt, fix, lat, lng, spd);
+
+    // Upload to Firebase if online, otherwise queue on SD for later sync
+    bool uploadedOnline = false;
+    if (WiFi.status() == WL_CONNECTED && firebaseStarted && Firebase.ready()) {
+      syncOfflineQueue();
+      uploadedOnline = Firebase.RTDB.updateNode(&fbdo, "/transit_guard", &json);
+    }
+
+    if (!uploadedOnline) {
+      String rawJson;
+      json.toString(rawJson, false);
+      queueOfflineReading(rawJson);
+      Serial.printf("OFFLINE (Saved to SD) -> Shock: %.2fg | MQ: %d | Fix: %s\n",
+                    maxG, mqRaw, fix ? "YES" : "NO");
+    } else {
+      Serial.printf("ONLINE (Uploaded) -> Shock: %.2fg | MQ: %d | Fix: %s\n",
+                    maxG, mqRaw, fix ? "YES" : "NO");
+    }
+
     maxG = 0;
   }
 }
