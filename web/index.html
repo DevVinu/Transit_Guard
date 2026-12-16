@@ -69,32 +69,27 @@
       </div>
       <!-- Top Bento Section: Tall 2-Row Map + Sensor Cards -->
       <section class="bento-main">
-        <!-- Shock Semi-Circle Gauge -->
+        <!-- Shock / Impact -->
         <div class="widget area-shock">
           <div class="widget-header">
             <h3>Shock / Impact</h3>
-            <span class="badge offline" id="motionBadge">No data</span>
           </div>
           <div class="gauge-wrap">
             <svg class="gauge-svg" viewBox="0 0 200 115">
               <path class="gauge-bg" d="M 20 100 A 80 80 0 0 1 180 100" />
               <path class="gauge-fill" id="shockGaugeFill" d="M 20 100 A 80 80 0 0 1 180 100" />
             </svg>
-            <div class="gauge-value" id="shockValue">0.00 g</div>
-            <div class="gauge-scale">
-              <span>0g</span>
-              <span id="accelXYZ">X:0.0 Y:0.0 Z:0.0</span>
-              <span>5g</span>
-            </div>
+            <div class="condition-value offline" id="shockCondition">NO DATA</div>
+            <span class="kpi-sub" id="shockExplanation"></span>
           </div>
         </div>
 
-        <!-- Tall Live Map (Spans 2 Rows Down) -->
+        <!-- Tall live map (spans two rows) -->
         <div class="widget area-map">
           <div class="widget-header">
             <h3>Location</h3>
             <div class="widget-actions">
-              <span class="badge offline" id="mapStatusBadge">No GPS Fix</span>
+              <span class="map-status-text offline" id="mapStatusText">NO FIX</span>
               <button class="mini-btn" id="recenterBtn" type="button" disabled title="Recenter">&#8982;</button>
               <a class="mini-btn disabled" id="gpsMapLink" href="#" target="_blank" rel="noopener" title="Google Maps">&#8599;</a>
             </div>
@@ -108,44 +103,36 @@
         <div class="widget kpi-widget area-temp">
           <div class="widget-header">
             <h3>Temperature</h3>
-            <span class="badge offline" id="tempBadge">Offline</span>
           </div>
           <div class="kpi-center">
-            <span class="kpi-label">Last value:</span>
-            <div class="kpi-value green" id="tempValue">0.0°C</div>
-            <span class="kpi-sub" id="tempRangeText">Safe: 2°C – 35°C</span>
+            <div class="condition-value offline" id="tempCondition">NO DATA</div>
+            <div class="kpi-value offline" id="tempValue"></div>
+            <span class="kpi-sub" id="tempRangeText">Range: 2°C – 35°C</span>
           </div>
         </div>
 
-        <!-- Light Intensity KPI -->
+        <!-- Box light status -->
         <div class="widget kpi-widget area-light">
           <div class="widget-header">
-            <h3>Box Status (Light)</h3>
-            <span class="badge offline" id="lightBadge">No data</span>
+            <h3>Box Light</h3>
           </div>
           <div class="kpi-center">
-            <span class="kpi-label">Container:</span>
-            <div class="kpi-value green" id="lightValue">NO DATA</div>
+            <div class="condition-value offline" id="lightValue">NO DATA</div>
+            <span class="kpi-sub" id="lightExplanation"></span>
           </div>
         </div>
 
-        <!-- Speed & Pressure -->
+        <!-- Shipment movement and environment -->
         <div class="widget kpi-widget area-speed">
           <div class="widget-header">
             <h3>Speed &amp; Pressure</h3>
-            <span class="badge offline" id="gpsBadge">No GPS</span>
           </div>
           <div class="dual-stats">
             <div class="stat-block">
-              <span class="kpi-label">Transit Speed</span>
-              <div class="kpi-value green" id="speedValue">0.0 <small>km/h</small></div>
+              <div class="condition-value offline" id="speedCondition">NO GPS DATA</div>
+              <div class="kpi-value offline" id="speedValue"></div>
             </div>
-            <div class="stat-divider"></div>
-            <div class="stat-block">
-              <span class="kpi-label">Pressure &amp; Altitude</span>
-              <div class="kpi-value" id="pressureValue">0.0 <small>hPa</small></div>
-              <span class="kpi-sub" id="altitudeValue">Altitude: 0.0 m</span>
-            </div>
+            <span class="kpi-sub" id="environmentDetails"></span>
           </div>
         </div>
       </section>
@@ -164,7 +151,7 @@
               </select>
               <label class="chart-toggle">
                 <input type="checkbox" id="toggleShockLine" checked />
-                <span class="dot green-dot"></span>
+                <span class="dot violet-dot"></span>
                 <span>Shock (g)</span>
               </label>
               <label class="chart-toggle">
@@ -182,23 +169,20 @@
         <div class="widget kpi-widget">
           <div class="widget-header">
             <h3>Orientation</h3>
-            <span class="badge offline" id="orientationBadge">No data</span>
           </div>
           <div class="kpi-center">
-            <span class="kpi-label">Cargo Position:</span>
-            <div class="kpi-value green" id="orientationValue">NO DATA</div>
+            <div class="condition-value offline" id="orientationValue">NO DATA</div>
+            <span class="kpi-sub" id="orientationDetail"></span>
           </div>
         </div>
 
         <div class="widget kpi-widget">
           <div class="widget-header">
-            <h3>Air Quality (MQ-135)</h3>
-            <span class="badge offline" id="gasBadge">No data</span>
+            <h3>Air Quality</h3>
           </div>
           <div class="kpi-center">
-            <span class="kpi-label">Gas / Spoilage Level:</span>
-            <div class="kpi-value green" id="gasValue">0 <small>raw</small></div>
-            <span class="kpi-sub" id="gasVoltText">0.00 V (ADC) · 0.00 V (AO)</span>
+            <div class="condition-value offline" id="gasValue">NO DATA</div>
+            <span class="kpi-sub" id="gasExplanation"></span>
           </div>
         </div>
 
@@ -206,13 +190,13 @@
           <div class="widget-header">
             <h3>Trip Peaks</h3>
             <div class="widget-actions">
-              <span class="badge ok" id="summaryBadge">Monitoring</span>
               <button class="btn" id="resetPeaksBtn" type="button">Reset</button>
             </div>
           </div>
           <div class="kpi-center">
-            <div class="peak-line">Peak Shock: <strong id="peakShockVal">0.00 g</strong></div>
-            <div class="peak-line">Top Speed: <strong id="topSpeedVal">0.0 km/h</strong></div>
+            <div class="condition-value offline" id="tripCondition">NO DATA</div>
+            <div class="peak-line">Highest impact <strong id="peakShockVal">--</strong></div>
+            <div class="peak-line">Maximum speed <strong id="topSpeedVal">--</strong></div>
           </div>
         </div>
       </section>
@@ -279,12 +263,12 @@
 
       <section class="widget">
         <div class="widget-header">
-          <h3>Alert Thresholds (Web-Side)</h3>
+          <h3>Alert Settings (Dashboard Only)</h3>
           <button class="btn" id="resetCfgBtn" type="button">Reset Defaults</button>
         </div>
         <div class="sliders-grid">
           <div class="slider-item">
-            <span class="slider-title">Box Open</span>
+            <span class="slider-title">Light Alert Level</span>
             <strong class="slider-val" id="valLightMax">15 lx</strong>
             <input class="slider" id="cfgLightMax" type="range" min="5" max="100" step="1" />
           </div>
@@ -334,8 +318,8 @@
             <input class="slider" id="cfgTiltMax" type="range" min="20" max="90" step="5" />
           </div>
           <div class="slider-item">
-            <span class="slider-title">Gas Alert</span>
-            <strong class="slider-val" id="valGasMax">1800 raw</strong>
+            <span class="slider-title">Air Sensor Alert</span>
+            <strong class="slider-val" id="valGasMax">1800 sensor units</strong>
             <input class="slider" id="cfgGasMax" type="range" min="500" max="3800" step="50" />
           </div>
         </div>

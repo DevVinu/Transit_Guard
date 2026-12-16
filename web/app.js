@@ -50,8 +50,8 @@ const loaderScreen = document.getElementById("loaderScreen");
 let currentRtcTime = "0000-00-00 00:00:00";
 let currentCoords = "No GPS fix";
 let latestLatLng = null;
-let tripPeakShock = 0;
-let tripTopSpeed = 0;
+let tripPeakShock = null;
+let tripTopSpeed = null;
 let latestTempForChart = null;
 let activeAlerts = { light: null, motion: null, orientation: null, temp: null, speed: null, gas: null };
 const incidents = [];
@@ -97,12 +97,12 @@ const sliderMap = [
   ["cfgShockHeavy", "valShockHeavy", "shockHeavy", (v) => `${v.toFixed(2)} g`],
   ["cfgShockExtreme", "valShockExtreme", "shockExtreme", (v) => `${v.toFixed(2)} g`],
   ["cfgTiltMax", "valTiltMax", "tiltMax", (v) => `${v}°`],
-  ["cfgGasMax", "valGasMax", "gasMax", (v) => `${v} raw`]
+  ["cfgGasMax", "valGasMax", "gasMax", (v) => `${v} sensor units`]
 ];
 
 function updateHints() {
   const tempRange = document.getElementById("tempRangeText");
-  if (tempRange) tempRange.textContent = `Safe: ${alertCfg.tempMin}°C – ${alertCfg.tempMax}°C`;
+  if (tempRange) tempRange.textContent = `Range: ${alertCfg.tempMin}°C – ${alertCfg.tempMax}°C`;
   const hintEl = document.getElementById("shockHint");
   if (hintEl) {
     const trigger = {
@@ -196,7 +196,7 @@ L.control.layers({
 
 let gpsMarker = null;
 const routeCoords = [];
-const routeLine = L.polyline(routeCoords, { color: "#22c55e", weight: 4 }).addTo(map);
+const routeLine = L.polyline(routeCoords, { color: "#8B5CF6", weight: 4 }).addTo(map);
 
 if (recenterBtn) {
   recenterBtn.addEventListener("click", () => {
@@ -216,13 +216,13 @@ const telemetryChart = new Chart(chartCanvas, {
     datasets: [
       {
         label: "Shock (g)", data: shockSeries, yAxisID: "yShock",
-        borderColor: "#22c55e", backgroundColor: "#22c55e",
-        borderWidth: 2, tension: 0.35, pointRadius: 3
+        borderColor: "#8B5CF6", backgroundColor: "#8B5CF6",
+        borderWidth: 2, tension: 0.35, pointRadius: 2
       },
       {
         label: "Temp (°C)", data: tempSeries, yAxisID: "yTemp",
-        borderColor: "#e4e4e7", backgroundColor: "#e4e4e7",
-        borderWidth: 2, tension: 0.35, pointRadius: 3
+        borderColor: "#A78BFA", backgroundColor: "#A78BFA",
+        borderWidth: 2, tension: 0.35, pointRadius: 2
       }
     ]
   },
@@ -232,9 +232,9 @@ const telemetryChart = new Chart(chartCanvas, {
     animation: false,
     plugins: { legend: { display: false } },
     scales: {
-      x: { ticks: { color: "#71717a", maxTicksLimit: 5, maxRotation: 0 }, grid: { color: "#27272a" } },
-      yShock: { type: "linear", position: "left", ticks: { color: "#22c55e" }, grid: { color: "#27272a" }, min: 0, suggestedMax: 5 },
-      yTemp: { type: "linear", position: "right", ticks: { color: "#a1a1aa" }, grid: { drawOnChartArea: false }, suggestedMin: 15, suggestedMax: 45 }
+      x: { ticks: { color: "#A1A1AA", font: { size: 11 }, maxTicksLimit: 5, maxRotation: 0 }, grid: { color: "rgba(161, 161, 170, 0.14)" } },
+      yShock: { type: "linear", position: "left", ticks: { color: "#A78BFA", font: { size: 11 } }, grid: { color: "rgba(161, 161, 170, 0.14)" }, min: 0, suggestedMax: 5 },
+      yTemp: { type: "linear", position: "right", ticks: { color: "#C4B5FD", font: { size: 11 } }, grid: { drawOnChartArea: false }, suggestedMin: 15, suggestedMax: 45 }
     }
   }
 });
@@ -270,7 +270,9 @@ function rebuildChart() {
       if (!previous) buckets.set(key, { shock: point.shock, temp: point.temp });
       else {
         previous.shock = Math.max(previous.shock, point.shock);
-        previous.temp = point.temp;
+        if (point.temp !== null) {
+          previous.temp = previous.temp === null ? point.temp : Math.max(previous.temp, point.temp);
+        }
       }
     });
     Array.from(buckets.entries()).slice(-MAX_CHART_POINTS).forEach(([label, values]) => {
@@ -286,7 +288,7 @@ function pushChartPoint(shockValue) {
   rawChartHistory.push({
     ts: new Date(),
     shock: shockValue,
-    temp: latestTempForChart !== null ? latestTempForChart : 0
+    temp: latestTempForChart
   });
   if (rawChartHistory.length > 500) rawChartHistory.shift();
   rebuildChart();
@@ -316,41 +318,39 @@ if (toggleTempLine) {
 }
 
 // UI helper functions
-function setBadge(id, text, level) {
-  const element = document.getElementById(id);
-  if (!element) return;
-  element.textContent = text;
-  element.className = "badge " + level;
-}
-
 function updateGauge(gValue) {
   const fill = document.getElementById("shockGaugeFill");
   if (!fill) return;
   const maxArc = 251.33;
-  const ratio = Math.min(1, Math.max(0, gValue / 5.0));
+  const ratio = Number.isFinite(gValue) ? Math.min(1, Math.max(0, gValue / 5.0)) : 0;
   fill.style.strokeDashoffset = (maxArc * (1 - ratio)).toFixed(2);
-  if (gValue >= alertCfg.shockHeavy) fill.style.stroke = "#ef4444";
-  else if (gValue >= alertCfg.shockLow) fill.style.stroke = "#f59e0b";
-  else fill.style.stroke = "#22c55e";
+  if (!Number.isFinite(gValue)) fill.style.stroke = "#52525B";
+  else if (gValue >= alertCfg.shockHeavy) fill.style.stroke = "#F87171";
+  else if (gValue >= alertCfg.shockLow) fill.style.stroke = "#FBBF24";
+  else fill.style.stroke = "#8B5CF6";
 }
 
 function updateSummary() {
   document.getElementById("summaryAlertsValue").textContent = incidents.length;
-  document.getElementById("peakShockVal").textContent = `${tripPeakShock.toFixed(2)} g`;
-  document.getElementById("topSpeedVal").textContent = `${tripTopSpeed.toFixed(1)} km/h`;
+  document.getElementById("peakShockVal").textContent = Number.isFinite(tripPeakShock) ? `${tripPeakShock.toFixed(2)} g` : "--";
+  document.getElementById("topSpeedVal").textContent = Number.isFinite(tripTopSpeed) ? `${tripTopSpeed.toFixed(1)} km/h` : "--";
   const activeCount = Object.values(activeAlerts).filter(Boolean).length;
-  setBadge("summaryBadge", activeCount > 0 ? `${activeCount} Active` : "Monitoring", activeCount > 0 ? "danger" : "ok");
+  const hasAnySensorData = hasNumericValue(lastLightData, "lux")
+    || hasNumericValue(lastMotionData, "shock_g")
+    || ["temperature", "pressure", "altitude"].some((key) => hasNumericValue(lastEnvData, key))
+    || (lastGpsData?.fix === true && hasNumericValue(lastGpsData, "lat") && hasNumericValue(lastGpsData, "lng"))
+    || hasNumericValue(lastGasData, "raw");
+  const condition = activeCount > 0 ? "ATTENTION REQUIRED" : hasAnySensorData ? "MONITORING" : "NO DATA";
+  const conditionClass = activeCount > 0 ? "danger" : hasAnySensorData ? "good" : "offline";
+  document.getElementById("tripCondition").textContent = condition;
+  document.getElementById("tripCondition").className = `condition-value ${conditionClass}`;
 }
 
-let dismissedAlertKey = "";
-
-const closeAlertBtn = document.getElementById("closeAlertBtn");
-if (closeAlertBtn) {
-  closeAlertBtn.addEventListener("click", () => {
-    dismissedAlertKey = Object.values(activeAlerts).filter(Boolean).join("|");
-    document.getElementById("alertBanner").classList.add("hidden");
-  });
+function hasNumericValue(data, key) {
+  return data?.[key] !== undefined && data[key] !== null && Number.isFinite(Number(data[key]));
 }
+
+updateSummary();
 
 function updateAlertBanner() {
   const banner = document.getElementById("alertBanner");
@@ -412,8 +412,8 @@ if (clearLogBtn) clearLogBtn.addEventListener("click", () => {
 
 const resetPeaksBtn = document.getElementById("resetPeaksBtn");
 if (resetPeaksBtn) resetPeaksBtn.addEventListener("click", () => {
-  tripPeakShock = 0;
-  tripTopSpeed = 0;
+  tripPeakShock = null;
+  tripTopSpeed = null;
   updateSummary();
 });
 
@@ -441,41 +441,45 @@ let prevOverspeed = false;
 
 function evaluateLight(shouldLog) {
   const valueElement = document.getElementById("lightValue");
-  if (!lastLightData || lastLightData.lux === undefined) {
+  const explanationElement = document.getElementById("lightExplanation");
+  if (!hasNumericValue(lastLightData, "lux")) {
     valueElement.textContent = "NO DATA";
-    valueElement.className = "kpi-value";
-    setBadge("lightBadge", "No data", "offline");
+    valueElement.className = "condition-value offline";
+    explanationElement.textContent = "";
     activeAlerts.light = null;
     prevBoxOpen = false;
     updateAlertBanner();
     return;
   }
   const lux = Number(lastLightData.lux);
-  const isOpen = lux > alertCfg.lightMax;
-  valueElement.textContent = isOpen ? "OPEN" : "CLOSED";
-  valueElement.className = isOpen ? "kpi-value danger" : "kpi-value green";
-  if (isOpen) {
-    setBadge("lightBadge", "TAMPER", "danger");
-    activeAlerts.light = `Box opened (${lux.toFixed(1)} lx)`;
-    if (shouldLog && !prevBoxOpen) logIncident("BOX OPEN", `${lux.toFixed(1)} lx (> ${alertCfg.lightMax} lx)`);
+  const lightDetected = lux > alertCfg.lightMax;
+  valueElement.textContent = lightDetected ? "POSSIBLE OPENING" : "DARK";
+  valueElement.className = `condition-value ${lightDetected ? "warn" : "good"}`;
+  explanationElement.textContent = lightDetected
+    ? "Light detected; check the package."
+    : "No unusual light detected inside the box.";
+  if (lightDetected) {
+    activeAlerts.light = `Unusual light level detected (${lux.toFixed(1)} lx)`;
+    if (shouldLog && !prevBoxOpen) logIncident("CHECK BOX", `${lux.toFixed(1)} lx (configured alert level: ${alertCfg.lightMax} lx)`);
   } else {
-    setBadge("lightBadge", "SEALED", "ok");
     activeAlerts.light = null;
   }
-  prevBoxOpen = isOpen;
+  prevBoxOpen = lightDetected;
   updateAlertBanner();
 }
 
 function evaluateMotion(shouldLog) {
   const orientationElement = document.getElementById("orientationValue");
-  if (!lastMotionData || lastMotionData.shock_g === undefined) {
-    document.getElementById("shockValue").textContent = "0.00 g";
-    document.getElementById("accelXYZ").textContent = "X:0.0 Y:0.0 Z:0.0";
-    updateGauge(0);
-    setBadge("motionBadge", "No data", "offline");
+  const orientationDetail = document.getElementById("orientationDetail");
+  const shockCondition = document.getElementById("shockCondition");
+  if (!hasNumericValue(lastMotionData, "shock_g")) {
+    shockCondition.textContent = "NO DATA";
+    shockCondition.className = "condition-value offline";
+    document.getElementById("shockExplanation").textContent = "";
+    updateGauge(null);
     orientationElement.textContent = "NO DATA";
-    orientationElement.className = "kpi-value";
-    setBadge("orientationBadge", "No data", "offline");
+    orientationElement.className = "condition-value offline";
+    orientationDetail.textContent = "";
     activeAlerts.motion = null;
     activeAlerts.orientation = null;
     prevMotionAlert = false;
@@ -485,21 +489,34 @@ function evaluateMotion(shouldLog) {
   }
 
   const g = Number(lastMotionData.shock_g);
-  const accelX = Number(lastMotionData.accel_x || 0);
-  const accelY = Number(lastMotionData.accel_y || 0);
-  const accelZ = Number(lastMotionData.accel_z || 0);
-  if (g > tripPeakShock) tripPeakShock = g;
+  const hasAcceleration = ["accel_x", "accel_y", "accel_z"].every((key) => hasNumericValue(lastMotionData, key));
+  const accelX = hasAcceleration ? Number(lastMotionData.accel_x) : null;
+  const accelY = hasAcceleration ? Number(lastMotionData.accel_y) : null;
+  const accelZ = hasAcceleration ? Number(lastMotionData.accel_z) : null;
+  if (tripPeakShock === null || g > tripPeakShock) tripPeakShock = g;
   updateGauge(g);
-  document.getElementById("shockValue").textContent = `${g.toFixed(2)} g`;
-  document.getElementById("accelXYZ").textContent = `X:${accelX.toFixed(1)} Y:${accelY.toFixed(1)} Z:${accelZ.toFixed(1)}`;
 
-  let tier = "normal", label = "NORMAL", badgeClass = "ok";
-  if (g >= alertCfg.shockExtreme) { tier = "extreme"; label = "EXTREME SHOCK"; badgeClass = "shock-extreme"; }
-  else if (g >= alertCfg.shockHeavy) { tier = "heavy"; label = "HEAVY SHOCK"; badgeClass = "danger"; }
-  else if (g >= alertCfg.shockMed) { tier = "medium"; label = "MEDIUM SHOCK"; badgeClass = "shock-med"; }
-  else if (g >= alertCfg.shockLow) { tier = "low"; label = "LOW SHOCK"; badgeClass = "shock-low"; }
-  else if (g >= alertCfg.shockMove) { tier = "movement"; label = "MOVEMENT"; badgeClass = "warn"; }
-  setBadge("motionBadge", label, badgeClass);
+  let tier = "normal", label = "NORMAL", conditionClass = "good";
+  let explanation = "No unusual impact detected.";
+  if (g >= alertCfg.shockExtreme) {
+    tier = "extreme"; label = "CRITICAL IMPACT"; conditionClass = "danger";
+    explanation = "Check the package before delivery.";
+  } else if (g >= alertCfg.shockHeavy) {
+    tier = "heavy"; label = "HIGH IMPACT"; conditionClass = "danger";
+    explanation = "Inspect the package for damage.";
+  } else if (g >= alertCfg.shockMed) {
+    tier = "medium"; label = "IMPACT DETECTED"; conditionClass = "warn";
+    explanation = "An impact needs attention.";
+  } else if (g >= alertCfg.shockLow) {
+    tier = "low"; label = "MINOR IMPACT"; conditionClass = "warn";
+    explanation = "A minor impact was recorded.";
+  } else if (g >= alertCfg.shockMove) {
+    tier = "movement"; label = "MOVEMENT"; conditionClass = "warn";
+    explanation = "Cargo movement detected.";
+  }
+  shockCondition.textContent = label;
+  shockCondition.className = `condition-value ${conditionClass}`;
+  document.getElementById("shockExplanation").textContent = explanation;
 
   const motionAlert = SHOCK_RANK[tier] >= SHOCK_RANK[alertCfg.shockAlertMin];
   if (motionAlert) {
@@ -508,27 +525,33 @@ function evaluateMotion(shouldLog) {
   } else activeAlerts.motion = null;
   prevMotionAlert = motionAlert;
 
-  const magnitude = Math.sqrt(accelX * accelX + accelY * accelY + accelZ * accelZ);
+  const magnitude = hasAcceleration ? Math.sqrt(accelX * accelX + accelY * accelY + accelZ * accelZ) : 0;
   if (magnitude > 0.2) {
     const cosZ = Math.max(-1, Math.min(1, accelZ / magnitude));
     const tiltDeg = Math.round((Math.acos(cosZ) * 180) / Math.PI);
-    let positionText = "UPRIGHT", positionBadge = "NORMAL", positionBadgeClass = "ok", valueClass = "kpi-value green";
+    let positionText = "NORMAL POSITION", valueClass = "good";
     if (tiltDeg >= 120) {
-      positionText = "UPSIDE DOWN"; positionBadge = "WRONG SIDE"; positionBadgeClass = "danger"; valueClass = "kpi-value danger";
+      positionText = "UNUSUAL ORIENTATION"; valueClass = "danger";
     } else if (tiltDeg >= 75) {
-      positionText = "SIDEWAYS"; positionBadge = "FLIPPED"; positionBadgeClass = "danger"; valueClass = "kpi-value danger";
+      positionText = "UNUSUAL ORIENTATION"; valueClass = "danger";
     } else if (tiltDeg > alertCfg.tiltMax) {
-      positionText = "TILTED"; positionBadge = "WARNING"; positionBadgeClass = "warn"; valueClass = "kpi-value";
+      positionText = "TILTED"; valueClass = "warn";
     }
     orientationElement.textContent = positionText;
-    orientationElement.className = valueClass;
-    setBadge("orientationBadge", positionBadge, positionBadgeClass);
+    orientationElement.className = `condition-value ${valueClass}`;
+    orientationDetail.textContent = `Tilt ${tiltDeg}°`;
     const wrongDirection = tiltDeg > alertCfg.tiltMax;
     if (wrongDirection) {
       activeAlerts.orientation = `Wrong orientation: ${positionText} (${tiltDeg}°)`;
       if (shouldLog && !prevTiltAlert) logIncident("ORIENTATION", `${positionText} (${tiltDeg}° > ${alertCfg.tiltMax}°)`);
     } else activeAlerts.orientation = null;
     prevTiltAlert = wrongDirection;
+  } else {
+    orientationElement.textContent = "NO DATA";
+    orientationElement.className = "condition-value offline";
+    orientationDetail.textContent = "";
+    activeAlerts.orientation = null;
+    prevTiltAlert = false;
   }
 
   if (shouldLog) pushChartPoint(g);
@@ -537,40 +560,45 @@ function evaluateMotion(shouldLog) {
 
 function evaluateEnv(shouldLog) {
   const tempElement = document.getElementById("tempValue");
-  if (!lastEnvData) {
-    tempElement.textContent = "0.0°C";
-    tempElement.className = "kpi-value green";
-    document.getElementById("pressureValue").innerHTML = "0.0 <small>hPa</small>";
-    document.getElementById("altitudeValue").textContent = "Altitude: 0.0 m";
-    setBadge("tempBadge", "Offline", "offline");
+  const tempCondition = document.getElementById("tempCondition");
+  const hasTemperature = hasNumericValue(lastEnvData, "temperature");
+  if (!hasTemperature) {
+    latestTempForChart = null;
+    tempCondition.textContent = "NO DATA";
+    tempCondition.className = "condition-value offline";
+    tempElement.textContent = "";
+    tempElement.className = "kpi-value offline";
     activeAlerts.temp = null;
     prevTempAlert = false;
-    updateAlertBanner();
-    return;
-  }
-  if (lastEnvData.temperature !== undefined) {
+  } else {
     const temperature = Number(lastEnvData.temperature);
     latestTempForChart = temperature;
     tempElement.textContent = `${temperature.toFixed(1)}°C`;
     const outOfRange = temperature > alertCfg.tempMax || temperature < alertCfg.tempMin;
     tempElement.className = outOfRange ? "kpi-value danger" : "kpi-value green";
+    tempCondition.textContent = outOfRange
+      ? temperature > alertCfg.tempMax ? "TOO HIGH" : "TOO LOW"
+      : "SAFE";
+    tempCondition.className = `condition-value ${outOfRange ? "danger" : "good"}`;
     if (outOfRange) {
-      setBadge("tempBadge", temperature > alertCfg.tempMax ? "HIGH TEMP" : "LOW TEMP", "danger");
       activeAlerts.temp = `Temp alert (${temperature.toFixed(1)} °C)`;
       if (shouldLog && !prevTempAlert) logIncident("TEMP ALERT", `${temperature.toFixed(1)} °C (safe ${alertCfg.tempMin}–${alertCfg.tempMax} °C)`);
     } else {
-      setBadge("tempBadge", "NORMAL", "ok");
       activeAlerts.temp = null;
     }
     prevTempAlert = outOfRange;
-    updateAlertBanner();
   }
-  if (lastEnvData.pressure !== undefined) {
+  const environmentDetails = document.getElementById("environmentDetails");
+  const hasPressure = hasNumericValue(lastEnvData, "pressure");
+  const hasAltitude = hasNumericValue(lastEnvData, "altitude");
+  const details = [];
+  if (hasPressure) {
     const pressure = Number(lastEnvData.pressure);
-    const altitude = lastEnvData.altitude !== undefined ? Number(lastEnvData.altitude).toFixed(1) : "0.0";
-    document.getElementById("pressureValue").innerHTML = `${pressure.toFixed(1)} <small>hPa</small>`;
-    document.getElementById("altitudeValue").textContent = `Altitude: ${altitude} m`;
+    details.push(`Pressure ${pressure.toFixed(1)} hPa`);
   }
+  if (hasAltitude) details.push(`Altitude ${Number(lastEnvData.altitude).toFixed(1)} m`);
+  environmentDetails.textContent = details.join(" · ");
+  updateAlertBanner();
 }
 
 function haversineMeters(lat1, lon1, lat2, lon2) {
@@ -588,14 +616,17 @@ let lastAcceptedGps = null;
 function evaluateGps(shouldLog) {
   const mapLink = document.getElementById("gpsMapLink");
   const speedElement = document.getElementById("speedValue");
-  if (!lastGpsData || !lastGpsData.fix || lastGpsData.lat === undefined || lastGpsData.lng === undefined) {
+  const speedCondition = document.getElementById("speedCondition");
+  if (!lastGpsData || !lastGpsData.fix || !hasNumericValue(lastGpsData, "lat") || !hasNumericValue(lastGpsData, "lng")) {
     latestLatLng = null;
     recenterBtn.disabled = true;
     currentCoords = "No GPS fix";
-    speedElement.innerHTML = "0.0 <small>km/h</small>";
-    speedElement.className = "kpi-value green";
-    setBadge("gpsBadge", lastGpsData ? "No Fix" : "No GPS", "offline");
-    setBadge("mapStatusBadge", lastGpsData ? "Waiting for Fix" : "No GPS Fix", "offline");
+    document.getElementById("mapStatusText").textContent = "NO FIX";
+    document.getElementById("mapStatusText").className = "map-status-text offline";
+    speedElement.textContent = "";
+    speedElement.className = "kpi-value offline";
+    speedCondition.textContent = "NO GPS DATA";
+    speedCondition.className = "condition-value offline";
     mapLink.href = "#";
     mapLink.className = "mini-btn disabled";
     activeAlerts.speed = null;
@@ -604,59 +635,43 @@ function evaluateGps(shouldLog) {
     return;
   }
 
-  let latitude = Number(lastGpsData.lat);
-  let longitude = Number(lastGpsData.lng);
-  let speedNumber = Number(lastGpsData.speed_kmh || 0);
-  const satellites = Number(lastGpsData.sats || 0);
-  if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || (latitude === 0 && longitude === 0)) return;
+  const latitude = Number(lastGpsData.lat);
+  const longitude = Number(lastGpsData.lng);
+  const hasSpeed = hasNumericValue(lastGpsData, "speed_kmh");
+  const speedNumber = hasSpeed ? Number(lastGpsData.speed_kmh) : null;
+  const speed = hasSpeed ? speedNumber.toFixed(1) : "--";
+  const satellites = lastGpsData.sats || 0;
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
 
-  // 1. Require at least 4 satellites for reliable 3D accuracy
-  if (satellites > 0 && satellites < 4) {
-    setBadge("mapStatusBadge", `Weak Fix (${satellites} sats)`, "warn");
-    return;
-  }
-
-  // 2. Website-side jitter & glitch filter (keeps .ino raw-only)
-  if (lastAcceptedGps) {
-    const distM = haversineMeters(lastAcceptedGps[0], lastAcceptedGps[1], latitude, longitude);
-    if (distM > 500) {
-      // Reject sudden impossible teleport spikes
-      return;
-    }
-    if (distM < 8 && speedNumber < 2.5) {
-      // Stationary deadband: clamp jitter & drift speed to 0
-      latitude = lastAcceptedGps[0];
-      longitude = lastAcceptedGps[1];
-      speedNumber = 0;
-    } else {
-      // Smooth slight zig-zags with EMA (alpha = 0.35)
-      latitude = lastAcceptedGps[0] * 0.65 + latitude * 0.35;
-      longitude = lastAcceptedGps[1] * 0.65 + longitude * 0.35;
-    }
-  }
-  lastAcceptedGps = [latitude, longitude];
-  if (speedNumber < 1.5) speedNumber = 0;
-
-  const speed = speedNumber.toFixed(1);
-
-  if (speedNumber > tripTopSpeed) tripTopSpeed = speedNumber;
+  if (hasSpeed && (tripTopSpeed === null || speedNumber > tripTopSpeed)) tripTopSpeed = speedNumber;
   latestLatLng = [latitude, longitude];
   recenterBtn.disabled = false;
   currentCoords = `${latitude.toFixed(6)}, ${longitude.toFixed(6)}`;
-  speedElement.innerHTML = `${speed} <small>km/h</small>`;
-  setBadge("mapStatusBadge", `Live (${satellites} sats)`, "ok");
+  document.getElementById("mapStatusText").textContent = "LIVE";
+  document.getElementById("mapStatusText").className = "map-status-text good";
 
-  const overspeed = speedNumber > alertCfg.speedMax;
-  speedElement.className = overspeed ? "kpi-value danger" : "kpi-value green";
-  if (overspeed) {
-    setBadge("gpsBadge", "OVERSPEED", "danger");
+  const overspeed = hasSpeed && speedNumber > alertCfg.speedMax;
+  speedElement.textContent = hasSpeed ? `${speed} km/h` : "";
+  if (!hasSpeed) {
+    speedElement.className = "kpi-value offline";
+    speedCondition.textContent = "NO SPEED DATA";
+    speedCondition.className = "condition-value offline";
+    activeAlerts.speed = null;
+    prevOverspeed = false;
+  } else if (overspeed) {
+    speedElement.className = "kpi-value danger";
+    speedCondition.textContent = "UNUSUAL SPEED";
+    speedCondition.className = "condition-value danger";
     activeAlerts.speed = `Overspeed (${speed} km/h)`;
     if (shouldLog && !prevOverspeed) logIncident("OVERSPEED", `${speed} km/h (limit ${alertCfg.speedMax} km/h)`);
   } else {
-    setBadge("gpsBadge", speedNumber >= 2.0 ? "MOVING" : "STATIONARY", "ok");
+    const moving = speedNumber >= 2.0;
+    speedElement.className = "kpi-value";
+    speedCondition.textContent = moving ? "MOVING" : "STATIONARY";
+    speedCondition.className = "condition-value good";
     activeAlerts.speed = null;
   }
-  prevOverspeed = overspeed;
+  if (hasSpeed) prevOverspeed = overspeed;
   updateAlertBanner();
 
   mapLink.href = `https://www.google.com/maps?q=${latitude},${longitude}`;
@@ -681,38 +696,33 @@ function evaluateGps(shouldLog) {
 let prevGasAlert = false;
 function evaluateGas(shouldLog) {
   const gasEl = document.getElementById("gasValue");
-  const voltEl = document.getElementById("gasVoltText");
-  if (!lastGasData || lastGasData.raw === undefined) {
-    gasEl.innerHTML = "0 <small>raw</small>";
-    gasEl.className = "kpi-value green";
-    voltEl.textContent = "0.00 V (ADC)";
-    setBadge("gasBadge", "No data", "offline");
+  const explanationEl = document.getElementById("gasExplanation");
+  if (!hasNumericValue(lastGasData, "raw")) {
+    gasEl.textContent = "NO DATA";
+    gasEl.className = "condition-value offline";
+    explanationEl.textContent = "";
     activeAlerts.gas = null;
+    prevGasAlert = false;
     updateAlertBanner();
     return;
   }
 
   const raw = Number(lastGasData.raw);
-  const volt = lastGasData.voltage !== undefined ? Number(lastGasData.voltage) : (raw / 4095) * 3.3;
-  const aoVolt = lastGasData.sensor_volt !== undefined ? Number(lastGasData.sensor_volt) : volt * 1.5;
-  gasEl.innerHTML = `${raw} <small>raw</small>`;
-  voltEl.textContent = `${volt.toFixed(2)} V (ADC) · ${aoVolt.toFixed(2)} V (AO) · Limit: ${alertCfg.gasMax}`;
-
-  const isHigh = raw >= alertCfg.gasMax;
-  const isElevated = !isHigh && raw >= alertCfg.gasMax * 0.75;
-  gasEl.className = isHigh ? "kpi-value danger" : "kpi-value green";
+  const isHigh = raw > alertCfg.gasMax;
+  gasEl.textContent = isHigh ? "CHECK PACKAGE" : "NO ALERT";
+  gasEl.className = `condition-value ${isHigh ? "warn" : "good"}`;
 
   if (isHigh) {
-    setBadge("gasBadge", "GAS ALERT", "danger");
-    activeAlerts.gas = `Gas/Spoilage detected (${raw} raw)`;
+    explanationEl.textContent = "Air sensor alert; inspect shipment.";
+    activeAlerts.gas = "Unusual air sensor reading; manual package inspection recommended.";
     if (shouldLog && !prevGasAlert) {
-      logIncident("GAS ALERT", `${raw} raw / ${aoVolt.toFixed(2)} V AO (limit ${alertCfg.gasMax})`);
+      logIncident("AIR SENSOR ALERT", `Reading exceeded the configured alert setting of ${alertCfg.gasMax}. Manual inspection recommended.`);
     }
   } else if (isElevated) {
     setBadge("gasBadge", "ELEVATED", "warn");
     activeAlerts.gas = null;
   } else {
-    setBadge("gasBadge", "FRESH / OK", "ok");
+    explanationEl.textContent = "No alert. Air safety is not confirmed.";
     activeAlerts.gas = null;
   }
   prevGasAlert = isHigh;
@@ -734,158 +744,79 @@ setTimeout(() => {
   setTimeout(() => map.invalidateSize(), 200);
 }, 1200);
 
-// Firebase Authentication, Realtime Database, and Cloud Firestore
-firebase.initializeApp(firebaseConfig);
-const auth = firebase.auth();
-const db = firebase.database();
-const fs = firebase.firestore();
-let historyLoaded = false;
+// Firebase Authentication and Realtime Database
+const requiredFirebaseOptions = ["apiKey", "authDomain", "databaseURL", "projectId", "appId"];
+const firebaseConfigReady = requiredFirebaseOptions.every((key) => Boolean(firebaseConfig[key]));
 
-async function loadPreviousHistory() {
-  if (historyLoaded) return;
-  historyLoaded = true;
-  try {
-    const incSnap = await fs.collection("incidents")
-      .orderBy("createdAt", "desc")
-      .limit(50)
-      .get();
+if (!firebaseConfigReady) {
+  statusEl.className = "status disconnected";
+  statusEl.title = "Firebase web app configuration is required to load live data.";
+  statusTextEl.textContent = "Web config required";
+  document.getElementById("deviceStatus").textContent = "Unavailable";
+} else {
+  firebase.initializeApp(firebaseConfig);
+  const auth = firebase.auth();
+  const db = firebase.database();
 
-    if (!incSnap.empty) {
-      incidents.length = 0;
-      incSnap.forEach((doc) => {
-        const d = doc.data();
-        incidents.push({
-          time: d.timestamp || "-",
-          event: d.event || "-",
-          details: d.details || "-",
-          location: d.location || "No GPS fix"
-        });
-      });
-      renderIncidents();
-    }
-
-    const readSnap = await fs.collection("readings")
-      .orderBy("timestamp", "desc")
-      .limit(30)
-      .get();
-
-    if (!readSnap.empty) {
-      const docs = [];
-      readSnap.forEach((doc) => docs.push(doc.data()));
-      docs.reverse().forEach((d) => {
-        const parsed = d.timestamp ? new Date(String(d.timestamp).replace(" ", "T")) : new Date();
-        rawChartHistory.push({
-          ts: Number.isNaN(parsed.getTime()) ? new Date() : parsed,
-          shock: Number(d.shock_g || 0),
-          temp: Number(d.temperature || 0)
-        });
-
-        const hLat = Number(d.lat);
-        const hLng = Number(d.lng);
-        if (Number.isFinite(hLat) && Number.isFinite(hLng) && (hLat !== 0 || hLng !== 0)) {
-          routeCoords.push([hLat, hLng]);
-        }
-      });
-      rebuildChart();
-
-      if (routeCoords.length > 0 && !latestLatLng) {
-        const lastPt = routeCoords[routeCoords.length - 1];
-        latestLatLng = lastPt;
-        recenterBtn.disabled = false;
-        const mapLink = document.getElementById("gpsMapLink");
-        if (mapLink) {
-          mapLink.href = `https://www.google.com/maps?q=${lastPt[0]},${lastPt[1]}`;
-          mapLink.className = "mini-btn";
-        }
-        routeLine.setLatLngs(routeCoords);
-        if (!gpsMarker) {
-          gpsMarker = L.marker(lastPt).addTo(map);
-        } else {
-          gpsMarker.setLatLng(lastPt);
-        }
-        gpsMarker.bindPopup(`<b>Last Known Location</b><br>${lastPt[0].toFixed(5)}, ${lastPt[1].toFixed(5)}`).openPopup();
-        map.setView(lastPt, 15);
-        setBadge("mapStatusBadge", "Last Known", "warn");
-        setTimeout(() => map.invalidateSize(), 100);
-      }
-    }
-  } catch (err) {
-    console.warn("Could not load Firestore history:", err.message);
-  }
-}
-
-function attachDatabaseListeners() {
-  console.log("Firebase authentication successful. Attaching database listeners...");
-  loadPreviousHistory();
-
-  db.ref(".info/connected").on("value", (snapshot) => {
-    const connected = snapshot.val() === true;
-    statusEl.className = connected ? "status connected" : "status disconnected";
-    statusTextEl.textContent = connected ? "Connected" : "Disconnected";
-  });
-
-  db.ref("transit_guard/status").on("value", (snapshot) => {
-    const data = snapshot.val();
-    if (!data) return;
-    document.getElementById("deviceStatus").textContent = data.online ? "Online" : "Offline";
-    currentRtcTime = data.timestamp || "0000-00-00 00:00:00";
-    document.getElementById("rtcTimestamp").textContent = currentRtcTime;
-  });
-
-  db.ref("transit_guard/light").on("value", (snapshot) => {
-    lastLightData = snapshot.val();
-    evaluateLight(true);
-  });
-  db.ref("transit_guard/motion").on("value", (snapshot) => {
-    lastMotionData = snapshot.val();
-    evaluateMotion(true);
-  });
-  db.ref("transit_guard/environment").on("value", (snapshot) => {
-    lastEnvData = snapshot.val();
-    evaluateEnv(true);
-  });
-  db.ref("transit_guard/air_quality").on("value", (snapshot) => {
-    lastGasData = snapshot.val();
-    evaluateGas(true);
-  });
-  db.ref("transit_guard/sd").on("value", (snapshot) => {
-    const sd = snapshot.val();
-    const el = document.getElementById("sdCardStatus");
-    if (!el) return;
-    if (!sd) { el.textContent = "Unknown"; return; }
-    el.textContent = sd.ok
-      ? `OK (${sd.used_mb || 0} / ${sd.total_mb || 0} MB${sd.queued ? " · Syncing" : ""})`
-      : "Failed / Missing";
-  });
-  db.ref("transit_guard/gps").on("value", (snapshot) => {
-    lastGpsData = snapshot.val();
-    evaluateGps(true);
-  });
-}
-
-// Reuse an existing signed-in session; otherwise ask for credentials for this test.
-auth.onAuthStateChanged((user) => {
-  if (user) {
-    attachDatabaseListeners();
-    return;
-  }
-
-  const email = prompt("Enter your Firebase Authentication email:");
-  const password = prompt("Enter your Firebase Authentication password:");
-  if (!email || !password) {
-    console.error("Firebase sign-in cancelled. Dashboard data cannot load until you sign in.");
-    statusTextEl.textContent = "Sign-in required";
-    return;
-  }
-
-  auth.signInWithEmailAndPassword(email.trim(), password)
-    .then(() => {
-      // onAuthStateChanged will attach the database listeners.
-      console.log("Firebase sign-in successful.");
-    })
-    .catch((error) => {
-      console.error("Firebase sign-in failed:", error.code, error.message);
-      alert(`Firebase login failed: ${error.message}`);
-      statusTextEl.textContent = "Authentication failed";
+  function attachDatabaseListeners() {
+    db.ref(".info/connected").on("value", (snapshot) => {
+      const connected = snapshot.val() === true;
+      statusEl.className = connected ? "status connected" : "status disconnected";
+      statusTextEl.textContent = connected ? "Connected" : "Disconnected";
     });
-});
+
+    db.ref("transit_guard/status").on("value", (snapshot) => {
+      const data = snapshot.val();
+      if (!data) return;
+      document.getElementById("deviceStatus").textContent = data.online ? "Online" : "Offline";
+      currentRtcTime = data.timestamp || "0000-00-00 00:00:00";
+      document.getElementById("rtcTimestamp").textContent = currentRtcTime;
+    });
+
+    db.ref("transit_guard/light").on("value", (snapshot) => {
+      lastLightData = snapshot.val();
+      evaluateLight(true);
+    });
+    db.ref("transit_guard/motion").on("value", (snapshot) => {
+      lastMotionData = snapshot.val();
+      evaluateMotion(true);
+    });
+    db.ref("transit_guard/environment").on("value", (snapshot) => {
+      lastEnvData = snapshot.val();
+      evaluateEnv(true);
+    });
+    db.ref("transit_guard/air_quality").on("value", (snapshot) => {
+      lastGasData = snapshot.val();
+      evaluateGas(true);
+    });
+    db.ref("transit_guard/gps").on("value", (snapshot) => {
+      lastGpsData = snapshot.val();
+      evaluateGps(true);
+    });
+  }
+
+  // Reuse an existing signed-in session; otherwise ask for credentials for this test.
+  auth.onAuthStateChanged((user) => {
+    if (user) {
+      attachDatabaseListeners();
+      return;
+    }
+
+    const email = prompt("Enter your Firebase Authentication email:");
+    const password = prompt("Enter your Firebase Authentication password:");
+    if (!email || !password) {
+      statusTextEl.textContent = "Sign-in required";
+      return;
+    }
+
+    auth.signInWithEmailAndPassword(email.trim(), password)
+      .then(() => {
+        // onAuthStateChanged will attach the database listeners.
+      })
+      .catch((error) => {
+        console.error("Firebase sign-in failed:", error.code, error.message);
+        alert(`Firebase login failed: ${error.message}`);
+        statusTextEl.textContent = "Authentication failed";
+      });
+  });
+}
