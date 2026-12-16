@@ -1,4 +1,4 @@
-// 05_ds3231_rtc_test.ino - Simple DS3231 RTC reading (SDA=21, SCL=22)
+
 
 #include <Wire.h>
 #include "RTClib.h"

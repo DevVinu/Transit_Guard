@@ -1,13 +1,14 @@
-// 08_microsd_test.ino - Simple MicroSD write & read test (CS=5)
+
 
 #include <SPI.h>
 #include <SD.h>
 
 void setup() {
   Serial.begin(115200);
+  delay(1000);
 
   if (!SD.begin(5)) {
-    Serial.println("SD Card failed!");
+    Serial.println("SD Card failed! Check FAT32 format, 5V on VCC, and CS=5.");
     return;
   }
   Serial.println("SD Card OK");

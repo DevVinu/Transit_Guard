@@ -1,11 +1,11 @@
 const firebaseConfig = {
-  apiKey: "",
-  authDomain: "",
-  databaseURL: "",
-  projectId: "",
-  storageBucket: "",
-  messagingSenderId: "",
-  appId: ""
+  apiKey: "AIzaSyBzI9l1vOoIpTzsYSbjZFPBwonYhBmg7Co",
+  authDomain: "transitguard-aa784.firebaseapp.com",
+  databaseURL: "https://transitguard-aa784-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "transitguard-aa784",
+  storageBucket: "transitguard-aa784.firebasestorage.app",
+  messagingSenderId: "438828011366",
+  appId: "1:438828011366:web:44dcad6c0a22a98e6882a7"
 };
 
 const DEFAULT_CONFIG = {
@@ -356,10 +356,16 @@ function updateAlertBanner() {
   const banner = document.getElementById("alertBanner");
   const messageElement = document.getElementById("alertMessage");
   const messages = Object.values(activeAlerts).filter(Boolean);
-  if (messages.length === 0) banner.classList.add("hidden");
-  else {
+  const currentKey = messages.join("|");
+
+  if (messages.length === 0) {
+    dismissedAlertKey = "";
+    banner.classList.add("hidden");
+  } else if (currentKey === dismissedAlertKey) {
+    banner.classList.add("hidden");
+  } else {
     banner.classList.remove("hidden");
-    messageElement.textContent = messages.join("  |  ");
+    messageElement.innerHTML = messages.map((m) => `<span class="alert-pill">${m}</span>`).join("");
   }
   updateSummary();
 }
@@ -386,6 +392,16 @@ function logIncident(eventType, details) {
   incidents.unshift({ time: currentRtcTime, event: eventType, details, location: currentCoords });
   if (incidents.length > 50) incidents.pop();
   renderIncidents();
+
+  if (typeof fs !== "undefined" && auth.currentUser) {
+    fs.collection("incidents").add({
+      timestamp: currentRtcTime,
+      createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+      event: eventType,
+      details,
+      location: currentCoords
+    }).catch((err) => console.warn("Firestore incident save failed:", err.message));
+  }
 }
 
 const clearLogBtn = document.getElementById("clearLogBtn");
@@ -585,6 +601,18 @@ function evaluateEnv(shouldLog) {
   updateAlertBanner();
 }
 
+function haversineMeters(lat1, lon1, lat2, lon2) {
+  const R = 6371000;
+  const toRad = (d) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a = Math.sin(dLat / 2) ** 2 +
+            Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+let lastAcceptedGps = null;
+
 function evaluateGps(shouldLog) {
   const mapLink = document.getElementById("gpsMapLink");
   const speedElement = document.getElementById("speedValue");
@@ -649,7 +677,8 @@ function evaluateGps(shouldLog) {
   mapLink.href = `https://www.google.com/maps?q=${latitude},${longitude}`;
   mapLink.className = "mini-btn";
   if (shouldLog) {
-    if (!gpsMarker) {
+    const firstMarker = !gpsMarker;
+    if (firstMarker) {
       gpsMarker = L.marker(latestLatLng).addTo(map);
       map.setView(latestLatLng, 16);
     } else {
@@ -657,8 +686,10 @@ function evaluateGps(shouldLog) {
       map.panTo(latestLatLng);
     }
     gpsMarker.bindPopup(`<b>Transit Guard</b><br>Speed: ${speed} km/h<br>Sats: ${satellites}`);
+    if (firstMarker) gpsMarker.openPopup();
     routeCoords.push(latestLatLng);
     routeLine.setLatLngs(routeCoords);
+    setTimeout(() => map.invalidateSize(), 100);
   }
 }
 
@@ -687,6 +718,9 @@ function evaluateGas(shouldLog) {
     if (shouldLog && !prevGasAlert) {
       logIncident("AIR SENSOR ALERT", `Reading exceeded the configured alert setting of ${alertCfg.gasMax}. Manual inspection recommended.`);
     }
+  } else if (isElevated) {
+    setBadge("gasBadge", "ELEVATED", "warn");
+    activeAlerts.gas = null;
   } else {
     explanationEl.textContent = "No alert. Air safety is not confirmed.";
     activeAlerts.gas = null;

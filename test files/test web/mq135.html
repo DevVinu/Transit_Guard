@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Transit Guard — MQ-135 Gas Sensor Test</title>
+  <style>
+    :root {
+      --bg: #0f1419;
+      --card: #182028;
+      --border: #2a3642;
+      --text: #e6edf3;
+      --muted: #8b9bb0;
+      --green: #2ea043;
+      --yellow: #d29922;
+      --red: #f85149;
+      --blue: #58a6ff;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; padding: 24px; background: var(--bg); color: var(--text); }
+    .wrap { max-width: 900px; margin: 0 auto; display: grid; gap: 16px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+    }
+    h1 { margin: 0 0 6px; font-size: 1.35rem; }
+    h2 { margin: 0 0 12px; font-size: 1.05rem; color: var(--blue); }
+    p.sub { margin: 0; color: var(--muted); font-size: 0.9rem; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    input[type="text"] {
+      flex: 1; min-width: 180px;
+      background: #0d1117; border: 1px solid var(--border);
+      color: var(--text); border-radius: 8px; padding: 10px 12px; font-size: 0.95rem;
+    }
+    input[type="range"] { flex: 1; min-width: 180px; }
+    button {
+      border: none; border-radius: 8px; padding: 10px 16px;
+      font-weight: 600; cursor: pointer; color: #fff; background: var(--blue);
+    }
+    button.green { background: var(--green); }
+    button.red { background: var(--red); }
+    button.secondary { background: #30363d; }
+    .grid4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-top: 12px; }
+    .stat { background: #0d1117; border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
+    .stat span { display: block; font-size: 0.78rem; color: var(--muted); }
+    .stat strong { font-size: 1.3rem; }
+    .ok { color: var(--green); }
+    .warn { color: var(--yellow); }
+    .danger { color: var(--red); }
+    .bar-bg {
+      margin-top: 14px; height: 14px; background: #0d1117;
+      border: 1px solid var(--border); border-radius: 999px; overflow: hidden;
+    }
+    .bar-fill { height: 100%; width: 0%; background: var(--green); transition: width 0.25s, background 0.25s; }
+    pre {
+      margin: 0; background: #0d1117; border: 1px solid var(--border);
+      border-radius: 8px; padding: 12px; max-height: 240px; overflow: auto;
+      font-family: Consolas, monospace; font-size: 0.88rem;
+    }
+    .msg { margin-top: 10px; font-size: 0.9rem; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>MQ-135 Air Quality / Food Spoilage Sensor Test</h1>
+      <p class="sub">Flash <code>MQ135_Web_Test.ino</code> to your ESP32, enter its IP below, and watch live GPIO 34 readings.</p>
+    </div>
+
+    <div class="card">
+      <h2>1. Connect to ESP32</h2>
+      <div class="row">
+        <input type="text" id="espIp" placeholder="e.g. http://192.168.1.50" />
+        <button class="green" onclick="startPolling()">Start Live (1s)</button>
+        <button class="red" onclick="stopPolling()">Stop</button>
+        <button class="secondary" onclick="readOnce()">Read Once</button>
+      </div>
+      <div class="msg" id="connMsg">Not connected yet.</div>
+    </div>
+
+    <div class="card">
+      <h2>2. Live MQ-135 Readings</h2>
+      <div class="grid4">
+        <div class="stat"><span>Raw ADC (0–4095)</span><strong id="rawVal">-</strong></div>
+        <div class="stat"><span>GPIO 34 Voltage</span><strong id="pinVolt">-</strong></div>
+        <div class="stat"><span>Est. Sensor AO (5V)</span><strong id="aoVolt">-</strong></div>
+        <div class="stat"><span>Status</span><strong id="gasStatus">-</strong></div>
+      </div>
+      <div class="bar-bg"><div class="bar-fill" id="gasBar"></div></div>
+      <div class="row" style="margin-top:14px;">
+        <span class="sub">Alert Threshold: <strong id="threshLabel">1800</strong> raw</span>
+        <input type="range" id="threshSlider" min="400" max="3800" step="50" value="1800" />
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>3. Reading Log (Latest 20)</h2>
+      <pre id="logBox">Waiting for readings...</pre>
+    </div>
+  </div>
+
+  <script>
+    const ipInput = document.getElementById("espIp");
+    const threshSlider = document.getElementById("threshSlider");
+    const threshLabel = document.getElementById("threshLabel");
+    ipInput.value = localStorage.getItem("tg_mq_test_ip") || "http://192.168.1.50";
+
+    let timer = null;
+    const logs = [];
+
+    threshSlider.addEventListener("input", () => {
+      threshLabel.textContent = threshSlider.value;
+    });
+
+    function baseUrl() {
+      let url = ipInput.value.trim().replace(/\/+$/, "");
+      if (url && !/^https?:\/\//i.test(url)) url = "http://" + url;
+      localStorage.setItem("tg_mq_test_ip", url);
+      return url;
+    }
+
+    async function readOnce() {
+      const msg = document.getElementById("connMsg");
+      try {
+        const res = await fetch(`${baseUrl()}/gas`);
+        const d = await res.json();
+        const limit = Number(threshSlider.value);
+
+        document.getElementById("rawVal").textContent = d.raw;
+        document.getElementById("pinVolt").textContent = `${Number(d.pinVolt).toFixed(2)} V`;
+        document.getElementById("aoVolt").textContent = `${Number(d.sensorVolt).toFixed(2)} V`;
+
+        const statusEl = document.getElementById("gasStatus");
+        const barEl = document.getElementById("gasBar");
+        const pct = Math.min(100, Math.round((d.raw / 4095) * 100));
+        barEl.style.width = `${pct}%`;
+
+        if (d.raw >= limit) {
+          statusEl.textContent = "HIGH GAS / SPOILAGE";
+          statusEl.className = "danger";
+          barEl.style.background = "var(--red)";
+        } else if (d.raw >= limit * 0.75) {
+          statusEl.textContent = "ELEVATED";
+          statusEl.className = "warn";
+          barEl.style.background = "var(--yellow)";
+        } else {
+          statusEl.textContent = "NORMAL / FRESH";
+          statusEl.className = "ok";
+          barEl.style.background = "var(--green)";
+        }
+
+        const warmNote = d.uptimeSec < 120 ? ` (warming up: ${d.uptimeSec}s / 120s)` : "";
+        msg.textContent = `Connected — Uptime: ${d.uptimeSec}s${warmNote}`;
+
+        const now = new Date().toLocaleTimeString();
+        logs.unshift(`[${now}] Raw: ${d.raw} | GPIO34: ${Number(d.pinVolt).toFixed(2)}V | Est.AO: ${Number(d.sensorVolt).toFixed(2)}V`);
+        if (logs.length > 20) logs.pop();
+        document.getElementById("logBox").textContent = logs.join("\n");
+      } catch {
+        msg.textContent = "Could not reach ESP32. Check IP and ensure PC & ESP32 are on the same Wi-Fi.";
+      }
+    }
+
+    function startPolling() {
+      stopPolling();
+      readOnce();
+      timer = setInterval(readOnce, 1000);
+    }
+
+    function stopPolling() {
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+    }
+  </script>
+</body>
+</html>
